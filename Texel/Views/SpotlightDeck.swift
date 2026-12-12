@@ -231,9 +231,9 @@ struct SpotlightDeck: View, Animatable {
     /// The game's art fills the screen behind (SpotlightBackdrop draws it, edge to edge); its details sit over it on
     /// the left. The other games run along a filmstrip on the right, the chosen one ringed.
     private var cinema: some View {
-        // Two covers and the edge of a third beside the details on a phone. The one in front is 4% larger; its ring does
+        // Two covers and part of a third beside the details on a phone. The one in front is 4% larger; its ring does
         // most of the work of marking it.
-        let tw: CGFloat = min(max(width * 0.27, 170), 240), th: CGFloat = tw * 9 / 16, gap: CGFloat = 14
+        let tw: CGFloat = min(max(width * 0.22, 150), 200), th: CGFloat = tw * 9 / 16, gap: CGFloat = 14
         let stripX = width * 0.5, stripY = height - th - 18
         return ZStack(alignment: .topLeading) {
             info(games[current], 28)

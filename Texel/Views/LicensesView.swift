@@ -75,6 +75,10 @@ struct OpenSourceComponent: Identifiable, Hashable {
     static let cores: [OpenSourceComponent] = [
         .init(id: "armsx2", name: "ARMSX2 (PCSX2 fork)", role: "PlayStation 2 core (with BIOS)", license: "GPL-3.0",
               sourceURL: "https://github.com/ARMSX2/ARMSX2", frameworkName: "armsx2_libretro"),
+        // No license files: the core's own would be shown for them, and the patches state none.
+        .init(id: "pcsx2-patches", name: "PCSX2 community patches", role: "PlayStation 2 widescreen and no-interlacing patches", license: "None stated",
+              sourceURL: "https://github.com/PCSX2/pcsx2_patches", frameworkName: "armsx2_libretro", licenseFiles: [],
+              notice: "Made by the PCSX2 community and collected by the PCSX2 project. Authors include Arapapa, PeterDelta, ElHecht, nemesis2000, Gabominated, El_Patas, asasega, Little Giant, CRASHARKI, Silent, Souzooka and many others; each patch file names its author where known. The patches remain their authors' work."),
         .init(id: "play", name: "Play!", role: "PlayStation 2 core (without BIOS)", license: "BSD-2-Clause",
               sourceURL: "https://github.com/jpd002/Play-", frameworkName: "play_libretro"),
         .init(id: "switch", name: "MeloNX / Ryujinx", role: "Nintendo Switch system services and graphics", license: "MIT",

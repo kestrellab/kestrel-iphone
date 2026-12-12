@@ -11,6 +11,7 @@ changes to them are in Tools/patches/ and are released under the same license as
 Component                     Used for                                        License
 ----------------------------  ----------------------------------------------  ----------------------------
 ARMSX2 (PCSX2 fork)           PlayStation 2 (with BIOS)                       GPL-3.0
+PCSX2 community patches       PlayStation 2 widescreen and no-interlacing     None stated (see below)
 Play!                         PlayStation 2 (without BIOS)                    BSD-2-Clause
 MeloNX / Ryujinx              Nintendo Switch system services and graphics    GPL-3.0 (MeloNX), MIT (Ryujinx)
 Unicorn                       Nintendo Switch CPU interpreter (fallback)      GPL-2.0
@@ -35,6 +36,11 @@ Zstandard                     Compressed Switch games (.nsz, .xcz)            BS
 zfast_lcd, zfast_crt          LCD grid and Scanlines screen effects           GPL-2.0-or-later
 crt-lottes                    CRT screen effect                               Public domain
 Oxanium font                  App typeface                                    SIL Open Font License 1.1
+
+PCSX2 community patches (https://github.com/PCSX2/pcsx2_patches) are made by the PCSX2 community and collected by the
+PCSX2 project. Authors include Arapapa, PeterDelta, ElHecht, nemesis2000, Gabominated, El_Patas, asasega, Little Giant,
+CRASHARKI, Silent, Souzooka and many others; each patch file names its author where known. The patches remain their
+authors' work.
 
 The full list, with each project's source and license text, is in the app under Settings › Licenses.
 Texel contains no BIOS files, firmware, console keys or games. Players supply their own.

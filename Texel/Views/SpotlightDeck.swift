@@ -231,15 +231,16 @@ struct SpotlightDeck: View, Animatable {
     /// The game's art fills the screen behind (SpotlightBackdrop draws it, edge to edge); its details sit over it on
     /// the left. The other games run along a filmstrip on the right, the chosen one ringed.
     private var cinema: some View {
-        // The one in front is 4% larger (128 x 72); its ring does most of the work of marking it.
-        let tw: CGFloat = 123, th: CGFloat = 69, gap: CGFloat = 12
+        // Two covers and the edge of a third beside the details on a phone. The one in front is 4% larger; its ring does
+        // most of the work of marking it.
+        let tw: CGFloat = min(max(width * 0.27, 170), 240), th: CGFloat = tw * 9 / 16, gap: CGFloat = 14
         let stripX = width * 0.5, stripY = height - th - 18
         return ZStack(alignment: .topLeading) {
             info(games[current], 28)
                 .frame(width: width * 0.44, alignment: .leading)
                 .offset(x: 20, y: height * 0.2)
                 .opacity(settled)
-            ForEach(Array(games.enumerated()).filter { abs(Double($0.offset) - position) < 6 }, id: \.element.id) { index, game in
+            ForEach(Array(games.enumerated()).filter { abs(Double($0.offset) - position) < 4.5 }, id: \.element.id) { index, game in
                 let d: Double = Double(index) - position
                 // The one in front grows to the right and has a ring (4 points out, scaled with it): those after it
                 // move over by as much, so the gap stays the same.
@@ -255,8 +256,8 @@ struct SpotlightDeck: View, Animatable {
     /// One filmstrip thumbnail (its own function: inline, the expression was too much for the compiler).
     private func filmThumb(_ game: Game, index: Int, d: Double, w: CGFloat, h: CGFloat, x: CGFloat, y: CGFloat) -> some View {
         let near: Double = max(0, 1 - abs(d))
-        // Games already passed slide out to the left and fade.
-        let fade: Double = d < -0.4 ? max(0, 1 + (d + 0.4) * 2.5) : 1
+        // Games already passed slide out to the left and fade, gone before the next game's details are back.
+        let fade: Double = d < -0.3 ? max(0, 1 + (d + 0.3) * 3.3) : 1
         let ring = RoundedRectangle(cornerRadius: 14, style: .continuous)
             .strokeBorder(Theme.brand, lineWidth: 2)
             .padding(-4)

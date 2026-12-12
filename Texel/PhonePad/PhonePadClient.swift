@@ -66,6 +66,12 @@ final class PhonePadClient {
     /// The connection to another phone (Network framework, so it can go over peer-to-peer Wi-Fi).
     private var link: NWConnection?
     private let session = URLSession(configuration: .ephemeral)
+    /// Connects to the same device again with the same code. A lost connection (its app went to the background, the
+    /// Wi-Fi dropped for a moment) is tried again for two minutes, without asking for anything.
+    private var again: (() -> Void)?
+    private var retryUntil: Date?
+    /// Counts connections, so a retry that was cancelled or overtaken is told from the one that counts.
+    private var attempt = 0
     private var keepAlive: Timer?
     private let motion = CMMotionManager()
     private var haptics: CHHapticEngine?
@@ -108,16 +114,21 @@ final class PhonePadClient {
     /// A PC found on the network, with the code it shows.
     func connect(to pc: PC, code: String) {
         pcName = pc.name
+        startOver()
         state = .connecting
         if pc.isPhone {
             openDirect(pc.endpoint, code: code)
             return
         }
+        let mine = attempt
         Task {
             do {
                 let url = try await Self.resolve(pc.endpoint)
+                // Cancelled, or another device chosen, while the address was looked up.
+                guard mine == attempt else { return }
                 open(url, code: code)
             } catch {
+                guard mine == attempt else { return }
                 state = .failed("Couldn't reach \(pc.name). Check that both are on the same Wi-Fi.")
             }
         }
@@ -143,18 +154,48 @@ final class PhonePadClient {
         ws.path = "/pad"
         guard let url = ws.url else { return }
         pcName = host
+        startOver()
         state = .connecting
         open(url, code: key)
     }
 
     func disconnect() {
         if state == .connected { send(#"{"t":"bye"}"#) }
+        startOver()
         close()
         state = .idle
     }
 
+    /// Forgets the last device: nothing connects to it again by itself.
+    private func startOver() {
+        attempt += 1
+        again = nil
+        retryUntil = nil
+    }
+
+    /// The connection ended by itself, or an attempt got no answer.
+    private func ended(_ reason: String) {
+        let dropped = state == .connected
+        close()
+        if dropped { retryUntil = Date().addingTimeInterval(120) }
+        guard let again, let retryUntil, Date() < retryUntil else {
+            startOver()
+            state = .failed(reason)
+            return
+        }
+        state = .connecting
+        UIApplication.shared.isIdleTimerDisabled = true
+        attempt += 1
+        let mine = attempt
+        Task {
+            try? await Task.sleep(for: .seconds(dropped ? 0.5 : 2))
+            if mine == attempt, state == .connecting { again() }
+        }
+    }
+
     private func open(_ url: URL, code: String) {
         close()
+        again = { [weak self] in self?.open(url, code: code) }
         let task = session.webSocketTask(with: url)
         self.task = task
         task.resume()
@@ -165,8 +206,7 @@ final class PhonePadClient {
         Task {
             try? await Task.sleep(for: .seconds(8))
             if self.task === task && state == .connecting {
-                close()
-                state = .failed("\(pcName) didn't answer. Check that Phones as controllers is on there.")
+                ended("\(pcName) didn't answer. Check that Phones as controllers is on there.")
             }
         }
     }
@@ -175,6 +215,7 @@ final class PhonePadClient {
     /// Wi-Fi network between them still find each other.
     private func openDirect(_ endpoint: NWEndpoint, code: String) {
         close()
+        again = { [weak self] in self?.openDirect(endpoint, code: code) }
         let parameters = NWParameters.tcp
         let websocket = NWProtocolWebSocket.Options()
         websocket.autoReplyPing = true
@@ -201,8 +242,7 @@ final class PhonePadClient {
         Task {
             try? await Task.sleep(for: .seconds(8))
             if self.link === link && state == .connecting {
-                close()
-                state = .failed("\(pcName) didn't answer. Check that Let other phones join is on there.")
+                ended("\(pcName) didn't answer. Check that Let other phones join is on there.")
             }
         }
     }
@@ -221,8 +261,7 @@ final class PhonePadClient {
     private func lost() {
         let wasConnected = state == .connected
         guard wasConnected || state == .connecting else { return }
-        close()
-        state = .failed(wasConnected ? "Lost the connection to \(pcName)." : "Couldn't connect to \(pcName).")
+        ended(wasConnected || retryUntil != nil ? "Lost the connection to \(pcName)." : "Couldn't connect to \(pcName).")
     }
 
     private func close() {
@@ -255,10 +294,7 @@ final class PhonePadClient {
                     if case let .string(text) = message { self.handle(text) }
                     if self.task === task { self.receive(on: task) }
                 case .failure:
-                    let wasConnected = self.state == .connected
-                    self.close()
-                    self.state = .failed(wasConnected ? "Lost the connection to \(self.pcName)."
-                                                      : "Couldn't connect to \(self.pcName).")
+                    self.lost()
                 }
             }
         }
@@ -286,6 +322,7 @@ final class PhonePadClient {
                 triggers = (0, 0)
                 sendPad()
             }
+            retryUntil = nil
             if state != .connected {
                 state = .connected
                 UIApplication.shared.isIdleTimerDisabled = true
@@ -296,6 +333,9 @@ final class PhonePadClient {
             }
         case "denied":
             let why = message["why"] as? String
+            // Back within seconds of a drop, this phone's own old place may still be taken.
+            if why == "full", retryUntil != nil { lost(); return }
+            startOver()
             close()
             let reason: String = switch why {
             case "code": "That code didn't match. Check the code and try again."
@@ -307,6 +347,7 @@ final class PhonePadClient {
         case "rumble":
             rumble(strong: message["strong"] as? Double ?? 0, weak: message["weak"] as? Double ?? 0)
         case "bye":
+            startOver()
             close()
             state = .failed("\(pcName) ended the connection.")
         default:

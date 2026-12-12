@@ -102,6 +102,7 @@ extension WhatsNew {
     ]
 
     private static let playItems: [Item] = [
+        Item("Upright NAOMI and Atomiswave arcade games stand the right way up.", isNew: true),
         Item("Cheats can be set up in Game settings before the game starts.", isNew: true),
         Item("A fast-forward button next to rewind when you play with a controller.", isNew: true),
         Item("Controller rumble, with a strength slider and an off switch for each game.", isNew: true),

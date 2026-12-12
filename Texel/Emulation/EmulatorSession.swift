@@ -89,6 +89,12 @@ private let environmentCallback: RetroEnvironment = { command, data in
         #endif
         data?.storeBytes(of: UnsafePointer(systemDirectory), as: UnsafePointer<CChar>?.self)
         return true
+    case 1: // RETRO_ENVIRONMENT_SET_ROTATION: quarter turns counter-clockwise
+        // Flycast leaves the turning of upright arcade games (NAOMI, Atomiswave) to the app. Other cores keep the refusal
+        // they had: they turn their own picture then.
+        guard let data, let session = activeSession, session.turnsPicture else { return LibretroHost.environment(command, data) ?? false }
+        session.quarterTurns = Int(data.load(as: UInt32.self) % 4)
+        return true
     case 12: // RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK
         // Computer cores take typed keys as events (ComputerInput). Other cores keep the answer they had.
         guard let computer = activeSession?.computer else { return LibretroHost.environment(command, data) ?? false }
@@ -524,6 +530,10 @@ final class EmulatorSession {
     @ObservationIgnored fileprivate var usesReportedAspect = false
     /// Width over height as the core last reported it, or 0.
     @ObservationIgnored fileprivate var reportedAspect = 0.0
+    /// Whether the core leaves turning its picture to the app, and how far: quarter turns counter-clockwise. The aspect
+    /// it reports is already the turned one.
+    @ObservationIgnored fileprivate var turnsPicture = false
+    @ObservationIgnored fileprivate var quarterTurns = 0
     @ObservationIgnored private var openGLContext: OpenGLRenderContext?
     @ObservationIgnored private var openGLFrames = 0
     @ObservationIgnored private var threadFinished = DispatchSemaphore(value: 0)
@@ -942,6 +952,8 @@ final class EmulatorSession {
             input.system = game.system
             usesReportedAspect = kind.usesReportedAspect || stillPicture
             followsCoreTiming = kind == .flycast
+            turnsPicture = kind == .flycast
+            quarterTurns = 0
             usesPointer = kind.usesPointer
             usesLightgun = (kind == .mame && ArcadeSets.set(for: fileURL)?.usesLightgun == true)
                 || (kind == .flycast && NaomiSets.usesLightgun(fileURL))
@@ -1586,6 +1598,15 @@ final class EmulatorSession {
         guard presentFrame, width > 0, height > 0, let openGLContext else { return }
         openGLContext.readFrame(width: width, height: height) { base, width, height in
             if pixels.count != width * height { pixels = [UInt32](repeating: 0, count: width * height) }
+            if quarterTurns == 1 || quarterTurns == 3 {
+                let counterClockwise = quarterTurns == 1
+                let source = base.assumingMemoryBound(to: UInt32.self)
+                pixels.withUnsafeMutableBufferPointer {
+                    Self.turn(source, width: width, height: height, counterClockwise: counterClockwise, into: $0.baseAddress!)
+                }
+                present(width: height, height: width, rgba: true)
+                return
+            }
             let pitch = width * 4
             // RGBA rows, bottom row first: flip to top row first.
             pixels.withUnsafeMutableBytes { target in
@@ -1594,6 +1615,23 @@ final class EmulatorSession {
                 }
             }
             present(width: width, height: height, rgba: true)
+        }
+    }
+
+    /// Turns a picture whose rows come bottom first a quarter turn, into rows that come top first: `height` pixels wide
+    /// and `width` tall. In small squares, so that neither picture is walked across its rows from end to end.
+    private static func turn(_ source: UnsafePointer<UInt32>, width: Int, height: Int, counterClockwise: Bool,
+                             into target: UnsafeMutablePointer<UInt32>) {
+        let side = 32
+        for top in stride(from: 0, to: width, by: side) {
+            for left in stride(from: 0, to: height, by: side) {
+                for y in top..<min(top + side, width) {
+                    let row = target + y * height
+                    for x in left..<min(left + side, height) {
+                        row[x] = counterClockwise ? source[(height - 1 - x) * width + width - 1 - y] : source[x * width + y]
+                    }
+                }
+            }
         }
     }
 

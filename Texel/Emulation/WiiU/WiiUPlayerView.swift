@@ -326,9 +326,7 @@ struct WiiUPlayerView: View {
         .sheet(isPresented: $showPreferences, onDismiss: applyControllerPreference) { Group { GamePreferencesView(game: game) }.texelEnvironment() }
         // Over the paused game; closing it returns to the game menu.
         .gameManualReader(game: game, url: manualURL, isPresented: $showManual)
-        .onChange(of: pad.portRevision) { updateSeats() }
-        // A friend's phone joined or left as a controller (Settings › Phone controllers).
-        .onChange(of: PhonePadHost.shared.revision) { updateSeats() }
+        .onChange(of: seatRevision) { updateSeats() }
         .onChange(of: pad.navigationControllerID) {
             menuHold?.cancel()
             menuHold = nil
@@ -500,6 +498,10 @@ struct WiiUPlayerView: View {
     private func syncOutputs() {
         session.setGamePadOnly(!onTV && !showGamePadScreen && padOnly && session.supportsGamePadScreen)
     }
+
+    /// Changes when a controller's seat does, or when a phone joins or leaves as a controller (Settings › Phone
+    /// controllers). One value: the view's body is at the limit of what the compiler can work out.
+    private var seatRevision: Int { pad.portRevision &+ PhonePadHost.shared.revision }
 
     /// The controllers in the GamePad and Pro Controller seats. Phones joined as controllers take the Pro
     /// Controller seats no controller holds, through stand-in controllers (`PhonePadHost.standIn`).

@@ -499,9 +499,7 @@ struct PlayerView: View {
         .onChange(of: session.displayedVitaFrame) { _, presented in
             if presented, game.system == .vita { library.markPlayed(game) }
         }
-        .onChange(of: pad.portRevision) { updateControllerSeats() }
-        // A friend's phone joined or left as a controller (Settings › Phone controllers).
-        .onChange(of: PhonePadHost.shared.revision) { updateControllerSeats() }
+        .onChange(of: seatRevision) { updateControllerSeats() }
         .onChange(of: pad.navigationControllerID) {
             menuHold?.cancel()
             menuHold = nil
@@ -1457,6 +1455,10 @@ struct PlayerView: View {
     }
 
     // MARK: Lifecycle
+
+    /// Changes when a controller's seat does, or when a phone joins or leaves as a controller (Settings › Phone
+    /// controllers). One value: the view's body is at the limit of what the compiler can work out.
+    private var seatRevision: Int { pad.portRevision &+ PhonePadHost.shared.revision }
 
     private func updateControllerSeats() {
         let seats = pad.gameControllers(touchPlayerOne: touchPlayerOne)

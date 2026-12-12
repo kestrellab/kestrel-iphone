@@ -103,6 +103,7 @@ extension WhatsNew {
     ]
 
     private static let playItems: [Item] = [
+        Item("Use your iPhone as a controller for Kestrel Lab on a PC or another iPhone: Settings › Controls › Phone controllers.", isNew: true),
         Item("Upright NAOMI and Atomiswave arcade games stand the right way up.", isNew: true),
         Item("Cheats can be set up in Game settings before the game starts.", isNew: true),
         Item("A fast-forward button next to rewind when you play with a controller.", isNew: true),

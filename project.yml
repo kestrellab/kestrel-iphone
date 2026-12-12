@@ -569,8 +569,8 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         # Wi-Fi sync with Kestrel Lab for Windows (WifiSyncStorage): finds the PC by Bonjour and talks to it on the home network.
-        NSLocalNetworkUsageDescription: Kestrel Lab finds and syncs with Kestrel Lab on your PC over your home network.
-        NSBonjourServices: [_kestrelsync._tcp]
+        NSLocalNetworkUsageDescription: Kestrel Lab finds and syncs with Kestrel Lab on your PC over your home network, and connects phones used as controllers.
+        NSBonjourServices: [_kestrelsync._tcp, _kestrelpad._tcp]
         NSAppleMusicUsageDescription: Show the current song and artist, and control Apple Music playback while you play.
         NSPhotoLibraryAddUsageDescription: Kestrel Lab saves game screenshots to Photos when you choose Save Screenshot.
         NSPhotoLibraryUsageDescription: With Kestrel Labs › Screenshots album on, Kestrel Lab keeps your game screenshots together in a Kestrel Lab album.
@@ -578,7 +578,7 @@ targets:
         # The Wii U and PS2 cores link SDL, which can use a microphone, camera and Bluetooth; App Store processing requires
         # these strings even though iOS only asks when a game uses one of them.
         NSMicrophoneUsageDescription: Some games use a console microphone. Kestrel Lab only listens while you play a game that asks for it.
-        NSCameraUsageDescription: Some games use a console camera. Kestrel Lab only uses it while you play a game that asks for it.
+        NSCameraUsageDescription: Some games use a console camera, and Kestrel Lab scans the code another device shows when you use your phone as its controller. The camera is only on while a game or that scan asks for it.
         NSBluetoothAlwaysUsageDescription: Kestrel Lab uses Bluetooth to connect game controllers.
         LSApplicationQueriesSchemes: [spotify]
         TexelSpotifyClientID: $(TEXEL_SPOTIFY_CLIENT_ID)

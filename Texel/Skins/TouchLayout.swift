@@ -267,6 +267,11 @@ final class TouchLayoutStore {
     private static func key(_ system: GameSystem) -> String { "system:" + system.rawValue }
     private static func key(_ game: Game) -> String { "game:" + game.id.uuidString }
 
+    /// The console's layout (the phone as a PC controller has no game of its own here).
+    func layout(for system: GameSystem, overlay: Bool = false) -> TouchLayout {
+        layouts[(overlay ? "overlay:" : "") + Self.key(system)] ?? TouchLayout()
+    }
+
     func hasOwnLayout(_ game: Game) -> Bool { layouts[Self.key(game)] != nil }
 
     /// The layout in force for this game: its own if it has one, otherwise the console's.

@@ -500,6 +500,8 @@ struct PlayerView: View {
             if presented, game.system == .vita { library.markPlayed(game) }
         }
         .onChange(of: pad.portRevision) { updateControllerSeats() }
+        // A friend's phone joined or left as a controller (Settings › Phone controllers).
+        .onChange(of: PhonePadHost.shared.revision) { updateControllerSeats() }
         .onChange(of: pad.navigationControllerID) {
             menuHold?.cancel()
             menuHold = nil
@@ -1457,8 +1459,18 @@ struct PlayerView: View {
     // MARK: Lifecycle
 
     private func updateControllerSeats() {
-        session.updatePlayers(pad.gameControllers(touchPlayerOne: touchPlayerOne), motionPlus: game.system == .wii && motionPlus.wrappedValue,
+        let seats = pad.gameControllers(touchPlayerOne: touchPlayerOne)
+        session.updatePlayers(seats, motionPlus: game.system == .wii && motionPlus.wrappedValue,
                               wiiController: game.system == .wii ? wiiController : .nunchuk)
+        // Phones joined as controllers take the ports no controller holds, after player 1 (this phone).
+        let host = PhonePadHost.shared
+        if host.isOn {
+            let free = (1..<max(1, game.system.controllerPortCount)).filter { $0 >= seats.count || seats[$0] == nil }
+            session.updateRemotePlayers(host.assign(system: game.system, freePorts: free))
+        } else {
+            // Turned off while phones were playing: their ports are unplugged.
+            session.updateRemotePlayers([])
+        }
     }
 
     private func applyControllerPreference() {
@@ -1675,6 +1687,7 @@ struct PlayerView: View {
     }
 
     private func end() {
+        if PhonePadHost.shared.isOn { PhonePadHost.shared.leaveGame() }
         if NetplayLobby.shared.runningGame == game.id { NetplayLobby.shared.runningGame = nil }
         if ExternalGameDisplay.shared.session === session { ExternalGameDisplay.shared.session = nil }
         GamePictureInPicture.shared.detach(session)

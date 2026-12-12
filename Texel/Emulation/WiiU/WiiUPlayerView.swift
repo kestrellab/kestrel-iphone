@@ -326,7 +326,9 @@ struct WiiUPlayerView: View {
         .sheet(isPresented: $showPreferences, onDismiss: applyControllerPreference) { Group { GamePreferencesView(game: game) }.texelEnvironment() }
         // Over the paused game; closing it returns to the game menu.
         .gameManualReader(game: game, url: manualURL, isPresented: $showManual)
-        .onChange(of: pad.portRevision) { session.updatePlayers(pad.playerControllers, touchPlayerOne: touchPlayerOne) }
+        .onChange(of: pad.portRevision) { updateSeats() }
+        // A friend's phone joined or left as a controller (Settings › Phone controllers).
+        .onChange(of: PhonePadHost.shared.revision) { updateSeats() }
         .onChange(of: pad.navigationControllerID) {
             menuHold?.cancel()
             menuHold = nil
@@ -499,10 +501,32 @@ struct WiiUPlayerView: View {
         session.setGamePadOnly(!onTV && !showGamePadScreen && padOnly && session.supportsGamePadScreen)
     }
 
+    /// The controllers in the GamePad and Pro Controller seats. Phones joined as controllers take the Pro
+    /// Controller seats no controller holds, through stand-in controllers (`PhonePadHost.standIn`).
+    private func updateSeats() {
+        var controllers = pad.playerControllers
+        let host = PhonePadHost.shared
+        if host.isOn {
+            // Seat s (0 is the GamePad) holds controllers[s - first].
+            let first = touchPlayerOne ? 1 : 0
+            func held(_ seat: Int) -> Bool {
+                let index = seat - first
+                return index >= 0 && index < controllers.count && controllers[index] != nil
+            }
+            let free = (1...4).filter { !held($0) }
+            for seat in host.assign(system: game.system, freePorts: free) {
+                let index = seat - first
+                while controllers.count <= index { controllers.append(nil) }
+                controllers[index] = host.standIn(port: seat)
+            }
+        }
+        session.updatePlayers(controllers, touchPlayerOne: touchPlayerOne)
+    }
+
     private func applyControllerPreference() {
         touchPlayerOne = GamePreferences.read(game.id).touchPlayerOne == true
         session.input.holdButtons = GamePreferences.read(game.id).holdButtons ?? 0
-        session.updatePlayers(pad.playerControllers, touchPlayerOne: touchPlayerOne)
+        updateSeats()
         // Game settings can change which screens show while the game runs.
         syncOutputs()
     }
@@ -611,6 +635,7 @@ struct WiiUPlayerView: View {
     }
 
     private func end() {
+        if PhonePadHost.shared.isOn { PhonePadHost.shared.leaveGame() }
         menuHold?.cancel()
         menuHold = nil
         if ExternalGameDisplay.shared.wiiU === session { ExternalGameDisplay.shared.wiiU = nil }

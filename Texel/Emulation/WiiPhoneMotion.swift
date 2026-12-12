@@ -73,6 +73,8 @@ final class WiiPhoneMotion {
 
     func request(port: UInt32, action: UInt32) -> Bool {
         lock.withLock {
+            // A friend's phone joined as a controller sends its own motion (`RemotePads`).
+            if port > 0 { return action < 4 && RemotePads.shared.pad(Int(port)) != nil }
             guard port == 0, enabled, motion.isDeviceMotionAvailable, action < 4 else { return false }
             if action % 2 == 0 { requested.insert(action) } else { requested.remove(action - 1) }
             update()
@@ -131,6 +133,19 @@ final class WiiPhoneMotion {
     }
 
     func value(port: UInt32, id: UInt32) -> Float {
+        if port > 0 {
+            // The same axes as this phone's below, from the joined phone's report.
+            guard id < 6, let pad = RemotePads.shared.pad(Int(port)), let r = pad.gyro else { return 0 }
+            let a = pad.accel
+            switch id {
+            case 0: return a.x
+            case 1: return a.y
+            case 2: return -a.z
+            case 3: return -r.x
+            case 4: return -r.y
+            default: return r.z
+            }
+        }
         guard port == 0, id < 6 else { return 0 }
         let sample: CMDeviceMotion? = lock.withLock {
             guard enabled, !paused, requested.contains(id < 3 ? 0 : 2) else {

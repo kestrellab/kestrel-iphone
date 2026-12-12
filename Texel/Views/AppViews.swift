@@ -363,6 +363,12 @@ struct SettingsView: View {
                     }
                     .onChange(of: controllerRumble) { ControllerRumble.shared.reloadSettings() }
                     .onChange(of: rumbleStrength) { ControllerRumble.shared.reloadSettings() }
+                    Section {
+                        NavigationLink { PhonePadSetupView() } label: { Label("Phone controllers", systemImage: "iphone.gen3.radiowaves.left.and.right") }
+                            .accessibilityIdentifier("settings.phonePad")
+                    } footer: {
+                        Text("Use this phone as a controller for Kestrel Lab on another device, or let other phones join games here.")
+                    }
                     Section("Controller") {
                         LabeledContent("Move", value: "D-pad or left stick")
                         LabeledContent("Open", value: "A")

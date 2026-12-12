@@ -299,6 +299,9 @@ final class EmulatorSession {
         didSet { ControllerRumble.shared.setSeats(seats) }
     }
     @ObservationIgnored private var activeSecondaryPorts: [Int] = []
+    /// Ports played by another phone joined as a controller (`PhonePadHost`), read from `RemotePads`. A real
+    /// controller on the same port wins. Emulation thread (or before the core loads).
+    @ObservationIgnored private var remotePorts: [Int] = []
     @ObservationIgnored private var playerCount = 1
     @ObservationIgnored private var motionPlus = false
     @ObservationIgnored private var wiiController = WiiController.nunchuk
@@ -313,6 +316,37 @@ final class EmulatorSession {
         input.poll(seats.first.flatMap { $0?.extendedGamepad })
         for port in activeSecondaryPorts {
             additionalInputs[port - 1].poll(seats[port]?.extendedGamepad, includeMenu: true)
+        }
+        for port in remotePorts where port < playerCount && (port >= seats.count || seats[port] == nil) {
+            let player = additionalInputs[port - 1]
+            let pad = RemotePads.shared.pad(port) ?? RemotePads.Pad()
+            player.touchBits = pad.bits
+            player.setTouchStick(0, x: pad.sticks[0], y: pad.sticks[1])
+            player.setTouchStick(1, x: pad.sticks[2], y: pad.sticks[3])
+            // Wii: the friend's phone points like a Wii Remote.
+            if let aim = pad.aim { player.setPointer(x: aim.x, y: aim.y, pressed: true) }
+            player.poll(nil)
+        }
+    }
+
+    /// Phones joined as controllers took these ports (main thread). Plugged in between frames, like a controller.
+    func updateRemotePlayers(_ ports: [Int]) {
+        guard let core else {
+            remotePorts = ports
+            return
+        }
+        runBetweenFrames { [weak self, weak core] in
+            guard let self, let core, self.core === core, !self.stopFlag else { return }
+            let previous = self.remotePorts
+            self.remotePorts = ports.filter { $0 > 0 && $0 < self.playerCount }
+            for port in Set(previous).union(self.remotePorts) where port > 0 && port < self.playerCount {
+                guard previous.contains(port) != self.remotePorts.contains(port) else { continue }
+                if !self.remotePorts.contains(port) {
+                    self.additionalInputs[port - 1].releaseAll()
+                    self.additionalInputs[port - 1].poll(nil)
+                }
+                if core.kind != .flycast { self.connectPort(port, core: core) }
+            }
         }
     }
 
@@ -457,7 +491,7 @@ final class EmulatorSession {
             : Computers.portDevice(core.kind, port: index, joystick: gamePreferences.computerJoystick) ?? core.kind.controllerDevice(for: system)
         if index == 0 && type == nil { return }
         // In a room with a PC every port keeps its pad, seated or not (`pcNetplay`).
-        let connected = index == 0 || seats[index] != nil || pcNetplay != nil
+        let connected = index == 0 || seats[index] != nil || pcNetplay != nil || remotePorts.contains(index)
         core.setControllerPortDevice?(UInt32(index), connected ? type ?? RetroDevice.joypad : 0)
     }
 

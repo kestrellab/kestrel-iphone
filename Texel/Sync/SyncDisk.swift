@@ -2,6 +2,8 @@ import Foundation
 
 struct SyncJournal: Codable {
     var generations: [UUID: UInt64] = [:]
+    /// What each of those devices was called, to name one whose list has gone missing.
+    var names: [UUID: String]?
     var miiGenerations: [UUID: UInt64]?
     var extdataGenerations: [UUID: UInt64]?
     /// Devices forgotten here, and how far each one's list had got: published in this device's catalog.

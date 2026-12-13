@@ -20,6 +20,13 @@ struct CloudSyncView: View {
 
     var body: some View {
         Form {
+            // First, so a sync that failed isn't hidden below the last one that worked.
+            if let error = sync.problem ?? folderError {
+                Section("Sync needs attention") {
+                    Text(error.localized).foregroundStyle(.secondary)
+                    if let device = sync.missing { CarryOnButton(device: device) }
+                }
+            }
             if sync.connection == nil || sync.connection?.service == .icloud {
                 Section {
                     Toggle(isOn: Binding(get: { sync.connection?.service == .icloud },
@@ -222,9 +229,6 @@ struct CloudSyncView: View {
                 }
                 .disabled(sync.signingIn)
             }
-            if let error = sync.problem ?? folderError {
-                Section("Sync needs attention") { Text(error.localized).foregroundStyle(.secondary) }
-            }
         }
         .labelStyle(.tealIcon)
         .navigationTitle("Cloud Sync")
@@ -275,6 +279,23 @@ struct CloudSyncView: View {
         } message: {
             Text("Sign in to the provider’s iOS app and enable its location in Files. Choose the same folder on each device if the provider allows folder selection. Direct account sign-in requires a configured Kestrel Lab build.")
         }
+    }
+}
+
+/// Wi-Fi: forgets a device whose list has gone missing, so syncing goes on without it.
+private struct CarryOnButton: View {
+    let device: SyncDevice
+    @Environment(CloudSync.self) private var sync
+    @State private var confirm = false
+
+    var body: some View {
+        Button("Carry on without that device") { confirm = true }
+            .disabled(sync.isWorking)
+            .confirmationDialog("Carry on without that device?", isPresented: $confirm, titleVisibility: .visible) {
+                Button("Carry on") { sync.forget(device) }
+            } message: {
+                Text("Choose this for a device you no longer use, or an earlier pairing of one. Saves only that device had may not arrive here. Your games and saves on this device stay. If it syncs again, it comes back.")
+            }
     }
 }
 

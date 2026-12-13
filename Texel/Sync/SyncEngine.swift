@@ -187,7 +187,7 @@ final class SyncEngine {
             SyncLog.write("a forgotten device's list is gone: \(text)")
         }
         for (id, generation) in disk.journal.generations where (catalogs[id]?.generation ?? 0) < generation {
-            throw SyncProblem("The cloud provider is still catching up with a previous sync. Try again shortly.")
+            throw SyncListMissing(device: disk.journal.names?[id], gone: id != writer && catalogs[id] == nil ? id : nil, text: "The cloud provider is still catching up with a previous sync. Try again shortly.")
         }
         devices = catalogs.values.map { catalog in
             let path = catalogObjects.first { $0.kind == .main && $0.id == catalog.writer }?.path ?? ""
@@ -195,10 +195,11 @@ final class SyncEngine {
                               isThis: catalog.writer == writer)
         }
         .sorted { ($0.isThis ? 0 : 1, $0.name) < ($1.isThis ? 0 : 1, $1.name) }
+        disk.journal.names = (disk.journal.names ?? [:]).merging(devices.map { ($0.id, $0.name) }) { $1 }
         try joinSides()
         for (id, catalog) in catalogs { disk.journal.generations[id] = catalog.generation }
         for (id, generation) in disk.journal.miiGenerations ?? [:] where (sidecars[id]?.generation ?? 0) < generation {
-            throw SyncProblem("The cloud provider is still catching up with Wii Mii changes. Try again shortly.")
+            throw SyncListMissing(device: disk.journal.names?[id], text: "The cloud provider is still catching up with Wii Mii changes. Try again shortly.")
         }
         ownInlineMiis = catalogs[writer]?.miis
         for (id, sidecar) in sidecars {
@@ -211,7 +212,7 @@ final class SyncEngine {
         }
         if !sidecars.isEmpty { disk.journal.miiGenerations = sidecars.mapValues(\.generation) }
         for (id, generation) in disk.journal.extdataGenerations ?? [:] where (extdataCatalogs[id]?.generation ?? 0) < generation {
-            throw SyncProblem("The cloud provider is still catching up with Nintendo 3DS extra data. Try again shortly.")
+            throw SyncListMissing(device: disk.journal.names?[id], text: "The cloud provider is still catching up with Nintendo 3DS extra data. Try again shortly.")
         }
         for (id, catalog) in extdataCatalogs {
             catalogs[id, default: SyncCatalog(writer: id)].saves[SyncSlot.consoleKey, default: [:]].merge(catalog.extdata) { _, latest in latest }
@@ -247,7 +248,7 @@ final class SyncEngine {
             }
             if let number = numbers.saves {
                 guard let file = heldSaves[id], file.generation >= number else {
-                    throw SyncProblem("The cloud provider is still catching up with a previous sync. Try again shortly.")
+                    throw SyncListMissing(device: disk.journal.names?[id], text: "The cloud provider is still catching up with a previous sync. Try again shortly.")
                 }
                 catalogs[id]?.saves = SyncHeldSaves.join(catalog.saves, file.saves, writer: id)
             }
@@ -1306,6 +1307,23 @@ final class SyncEngine {
 
 /// A game in the cloud library that isn't on this device.
 /// One device's sync list in the folder.
+/// A device's list, or one of its small files, that was in the sync folder before and isn't now (or an older copy is).
+/// A cloud brings it back by itself after a while; over Wi-Fi nothing does.
+struct SyncListMissing: LocalizedError {
+    let device: String?
+    /// The other device, when its whole list is gone: the player can choose to carry on without it.
+    var gone: UUID?
+    let text: String
+    var errorDescription: String? { text.localized }
+
+    var overWiFi: String {
+        guard let device, !device.isEmpty else {
+            return "A device's sync list is missing on the other device, so syncing can't go on. If this keeps happening, tap Disconnect below, then pair the two again. Your games and saves stay.".localized
+        }
+        return String(format: "The sync list of “%@” is missing on the other device, so syncing can't go on. If this keeps happening, tap Disconnect below, then pair the two again. Your games and saves stay.".localized, device)
+    }
+}
+
 struct SyncDevice: Codable, Hashable, Identifiable {
     let id: UUID
     let name: String

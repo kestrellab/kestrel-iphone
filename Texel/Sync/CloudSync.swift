@@ -17,7 +17,9 @@ final class CloudSync {
     private(set) var status = ""
     /// How far the games being sent or fetched are, 0...1, while there are some (nil: no bar)
     private(set) var fraction: Double?
-    private(set) var problem: String?
+    private(set) var problem: String? { didSet { if problem == nil { missing = nil } } }
+    /// Wi-Fi sync stopped because this device's list is gone: the player can carry on without it.
+    private(set) var missing: SyncDevice?
     /// What the last finished sync sent and received, so a sync that moved nothing doesn't pass for one that did.
     private(set) var lastResult: String?
     /// Why the running sync is being stopped, when it isn't the player's own Stop: shown if it ends early.
@@ -623,7 +625,11 @@ final class CloudSync {
                     }
                     SyncLog.write("sync stopped at \"\(step)\": \(stopReason ?? "by the player or to restart")")
                 } else {
-                    let message = ICloudContainer.explain(error).localizedDescription
+                    if connection.service == .wifi, let lost = error as? SyncListMissing, let id = lost.gone {
+                        missing = SyncDevice(id: id, name: lost.device ?? "", games: 0, isThis: false)
+                    }
+                    let message = connection.service == .wifi ? (error as? SyncListMissing)?.overWiFi ?? error.localizedDescription
+                        : ICloudContainer.explain(error).localizedDescription
                     problem = step.isEmpty ? message : String(format: "Sync stopped at “%@”: %@".localized, step, message)
                     SyncLog.write("sync FAILED at \"\(step)\": \(SyncLog.describe(error))")
                 }

@@ -38,7 +38,9 @@ enum SyncLog {
     static func describe(_ error: Error) -> String {
         if error is CancellationError { return "cancelled" }
         let ns = error as NSError
-        return error.localizedDescription + (error is SyncProblem ? "" : " [\(ns.domain) \(ns.code)]")
+        // The app's own error types are named after its code's module (Texel's); the player sees Kestrel's name.
+        let domain = ns.domain.hasPrefix("Texel.") ? "Kestrel." + ns.domain.dropFirst(6) : ns.domain
+        return error.localizedDescription + (error is SyncProblem ? "" : " [\(domain) \(ns.code)]")
     }
 }
 

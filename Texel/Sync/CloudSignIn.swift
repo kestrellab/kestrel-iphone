@@ -23,7 +23,9 @@ enum SyncService: String, Codable, CaseIterable {
 }
 
 struct SyncConnection: Codable {
-    var id = UUID()
+    /// This device's name in the sync folder and to a paired PC: the same on every new connection, and kept across
+    /// reinstalls (SyncDeviceID), so other devices don't collect stale copies of it. Connections made before keep theirs.
+    var id = SyncDeviceID.current
     let service: SyncService
     var bookmark: Data?
     var folderName: String?
@@ -45,6 +47,29 @@ private extension Data {
     }
 }
 
+/// One ID for this device in every sync, kept in Keychain, which survives deleting and reinstalling the app (settings don't).
+enum SyncDeviceID {
+    private static let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                               kSecAttrService as String: "com.samgoldsteinm.kestrellab.syncdevice",
+                                               kSecAttrAccount as String: "id"]
+    static var current: UUID {
+        var read = query
+        read[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        if SecItemCopyMatching(read as CFDictionary, &result) == errSecSuccess, let data = result as? Data,
+           let text = String(data: data, encoding: .utf8), let id = UUID(uuidString: text) {
+            return id
+        }
+        let id = UUID()
+        var values = query
+        values[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        values[kSecValueData as String] = Data(id.uuidString.utf8)
+        SecItemDelete(query as CFDictionary)
+        _ = SecItemAdd(values as CFDictionary, nil)
+        return id
+    }
+}
+
 enum SyncCredentials {
     private static func query(_ id: UUID) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.texel.cloudsync",
@@ -54,6 +79,8 @@ enum SyncCredentials {
         var values = query(id)
         values[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         values[kSecValueData as String] = Data(token.utf8)
+        // The device ID stays the same from one connection to the next: an old one's item may still be there.
+        SecItemDelete(query(id) as CFDictionary)
         guard SecItemAdd(values as CFDictionary, nil) == errSecSuccess else { throw SyncProblem("The account could not be saved in Keychain.") }
     }
     static func read(_ id: UUID) throws -> String {

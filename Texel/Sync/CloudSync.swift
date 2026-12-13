@@ -346,7 +346,7 @@ final class CloudSync {
         guard !signingIn, !isWorking, connection == nil else { return }
         signingIn = true
         defer { signingIn = false }
-        let id = UUID()
+        let id = SyncDeviceID.current
         do {
             let host: String
             if let found { host = try await WifiSync.resolve(found.endpoint) }

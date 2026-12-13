@@ -1,6 +1,6 @@
 # Interpreter lab
 
-Experiments on the speed of Texel's no-JIT AArch64 interpreter. This repository is a fork of Texel (originally at github.com/hernan0078/Texel, now off GitHub; its released source is at the start of this repository's history) (GPL-3.0); it is not the Texel app
+Experiments on the speed of Texel's no-JIT AArch64 interpreter. This repository is a fork of [Texel](https://git.intrapixel.com/texel/Texel) (GPL-3.0); it is not the Texel app
 and ships no app. It contains no games, keys or firmware.
 
 - `lab/kernels/`: guest benchmark programs (C built for a Cortex-A57) that stand in for game code.

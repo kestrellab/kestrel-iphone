@@ -1459,6 +1459,22 @@ struct PlayerView: View {
         withAnimation { session.dismissScreenEffectSlowdown() }
     }
 
+    /// Loads a save picked on the game's page as soon as the engine has started (it may first convert a set or load a
+    /// disc). Gives up if the game closes or never starts within half a minute.
+    private func loadWhenRunning(_ slot: SaveSlot) {
+        let stops = session.stopCount
+        Task { @MainActor in
+            for _ in 0..<300 where session.phase != .running && session.stopCount == stops {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard session.stopCount == stops, session.phase == .running else { return }
+            // A moment for the first frames, so the core is past its own start-up when the state goes in.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard session.stopCount == stops else { return }
+            session.loadSlot(slot) { loaded in show(loaded ? "Loaded" : "Couldn't load") }
+        }
+    }
+
     private func show(_ text: String, seconds: Double = 1.4) {
         let text = text.localized
         withAnimation { notice = text }
@@ -1560,6 +1576,9 @@ struct PlayerView: View {
         // On the arcade BIOS (no aes.zip) the Neo Geo's Select drops a coin; the on-screen key says so.
         if game.system == .neoGeo { PadSpec.neoGeoCoin = NeoGeo.runsAsArcade }
         let launch = GameCubeDiscSet.launch(for: game, in: library)
+        // A save picked on the game's Saves screen: the game starts, then goes to that moment once it runs.
+        let savedMoment = GameSaveStart.take(for: game)
+        defer { if let savedMoment { loadWhenRunning(savedMoment) } }
         if game.system == .neoGeo, NeoGeo.needsConversion(launch.file) {
             // A MAME Neo Geo set: Geolith opens .neo cartridges, so the set is converted first, once (NeoGeo). The loading
             // screen stays up meanwhile.

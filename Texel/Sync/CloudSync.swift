@@ -658,6 +658,9 @@ final class CloudSync {
             await forgot(id)
         }
         let disk = try SyncDisk(support: .applicationSupportDirectory, games: root, writer: connection.id)
+        // Whatever this pass brings in, a game's Saves screen can name the device that made it. A pass that stops
+        // partway has still recorded the saves it installed.
+        defer { try? SaveOrigins(journal: disk.journal, writer: connection.id).save() }
         let engine = SyncEngine(storage: logged, disk: disk, writer: connection.id, deviceName: device)
         engine.progress.report = progress
         engine.files = files

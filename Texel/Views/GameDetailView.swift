@@ -22,7 +22,13 @@ struct GameDetailView: View {
     @State private var showPreferences = false
     @State private var showNetplay = false
     @State private var showSaveFiles = false
-    @State private var showSwitchAddOns = false
+    /// The Saves screen (`GameSavesView`), and the save picked there to start from once it has closed.
+    @State private var showSaves = false
+    @State private var saveToStart: SaveSlot?
+    /// The Updates and DLC sheet (`GameAddOnsView`).
+    @State private var showAddOns = false
+    /// What the Updates and DLC button says under its title, read off the main thread (it opens the game's file).
+    @State private var addOnsSummary: String?
     @State private var showVitaSystemFiles = false
     @State private var showVitaOptions = false
     /// A protected Vita game being decrypted on the phone before it starts (see `play`).
@@ -142,8 +148,16 @@ struct GameDetailView: View {
         .sheet(isPresented: $showSaveFiles) { Group {
             if let game { GameSaveFilesView(game: game) }
         }.texelEnvironment() }
-        .sheet(isPresented: $showSwitchAddOns) { Group {
-            if let game { SwitchAddOnsView(game: game) }
+        .sheet(isPresented: $showSaves, onDismiss: startChosenSave) { Group {
+            if let game {
+                GameSavesView(game: game) { slot in
+                    saveToStart = slot
+                    showSaves = false
+                }
+            }
+        }.texelEnvironment() }
+        .sheet(isPresented: $showAddOns) { Group {
+            if let game { GameAddOnsView(game: game) }
         }.texelEnvironment() }
         .sheet(isPresented: $showPreferences) { Group {
             if let game { GamePreferencesView(game: game) }
@@ -282,9 +296,9 @@ struct GameDetailView: View {
                     if game.system.supportsMapping { controlsMenu(game, height: 56, compact: true) }
                     artworkMenu(game, height: 56, compact: true)
                     GameManualCell(game: game, height: 56)
-                    if hasSaveFiles(game) { saveFilesButton(height: 56) }
+                    if offersSaves(game) { savesButton(height: 56) } else if hasSaveFiles(game) { saveFilesButton(height: 56) }
                     if RetroAchievements.consoleID(for: game.system) != nil { GameAchievementsButton(game: game, height: 56) }
-                    if game.system == .nintendoSwitch { switchAddOnsButton(game, height: 56) }
+                    if GameAddOns.supports(game.system) { addOnsButton(game, height: 56) }
                     settingsButton(height: 56)
                 }
                 CompatibilityCard(game: game)
@@ -388,9 +402,9 @@ struct GameDetailView: View {
                             if game.system.supportsMapping { controlsMenu(game, height: buttonHeight, compact: true) }
                             artworkMenu(game, height: buttonHeight, compact: true)
                             GameManualCell(game: game, height: buttonHeight)
-                            if hasSaveFiles(game) { saveFilesButton(height: buttonHeight) }
+                            if offersSaves(game) { savesButton(height: buttonHeight) } else if hasSaveFiles(game) { saveFilesButton(height: buttonHeight) }
                             if RetroAchievements.consoleID(for: game.system) != nil { GameAchievementsButton(game: game, height: buttonHeight) }
-                            if game.system == .nintendoSwitch { switchAddOnsButton(game, height: buttonHeight) }
+                            if GameAddOns.supports(game.system) { addOnsButton(game, height: buttonHeight) }
                             settingsButton(height: buttonHeight)
                         }
                         CompatibilityCard(game: game)
@@ -456,7 +470,8 @@ struct GameDetailView: View {
         }
         .lineLimit(1)
         .task(id: game.id) { library.fillMissingFacts() }
-        .task(id: game.id) {
+        // Read again when the Saves screen closes (a save imported there).
+        .task(id: "\(game.id.uuidString)-\(showSaves)") {
             let slots = SaveStateStore.slots(for: game.id)
             saveCount = slots.count
             latestSave = slots.first?.date
@@ -775,6 +790,41 @@ struct GameDetailView: View {
         }
     }
 
+    /// Games whose save states the Saves screen lists and can start from (they open in `PlayerView`). Its last row
+    /// leads to the same Save files screen the other consoles get directly.
+    private func offersSaves(_ game: Game) -> Bool {
+        game.system.supportsSaveStates && !game.usesWebPS2Core && !game.isDemo
+    }
+
+    private func savesButton(height: CGFloat) -> some View {
+        Button { showSaves = true } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "clock.arrow.circlepath")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Saves").lineLimit(1).minimumScaleFactor(0.8)
+                    Text(verbatim: saveCount == 0 ? "No saves".localized
+                         : saveCount == 1 ? "1 save".localized : String(format: "%lld saves".localized, saveCount))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
+            .padding(.horizontal, 16)
+            .glassCard(cornerRadius: 18)
+        }
+        .accessibilityIdentifier("game.saves")
+        .padFocusable("saves") { showSaves = true }
+    }
+
+    /// The Saves screen has closed after a save was picked: the game starts from it, after the same checks as Play.
+    private func startChosenSave() {
+        guard let slot = saveToStart else { return }
+        saveToStart = nil
+        GameSaveStart.pending = slot
+        play()
+        // Play stopped short (a BIOS to add, a game to decrypt first): the save isn't kept for a later start.
+        if playing == nil { GameSaveStart.pending = nil }
+    }
+
     private func hasSaveFiles(_ game: Game) -> Bool {
         // Switch and Wii U saves move with Kestrel Labs' save export and import.
         (game.system != .wiiu && game.system != .nintendoSwitch || KestrelLabs.saveTransfer) && !game.usesWebPS2Core
@@ -921,20 +971,14 @@ struct GameDetailView: View {
         }
     }
 
-    /// A Switch game's update and DLC: what is installed, and the sheet to remove them.
-    private func switchAddOnsButton(_ game: Game, height: CGFloat) -> some View {
-        let base = SwitchPackage.titleID(of: library.fileURL(for: game)).map { $0 & ~0x1FFF }
-        let hasUpdate = base.flatMap { SwitchPackage.installedUpdate(forGame: $0) } != nil
-        let addOns = base.map { SwitchPackage.installedAddOns(forGame: $0).count } ?? 0
-        var parts: [String] = []
-        if hasUpdate { parts.append("Update".localized) }
-        if addOns > 0 { parts.append(String(format: "%lld DLC".localized, addOns)) }
-        return Button { showSwitchAddOns = true } label: {
+    /// A game's update and DLC (Switch, Wii U, 3DS): what is installed, and the sheet to add or remove them.
+    private func addOnsButton(_ game: Game, height: CGFloat) -> some View {
+        Button { showAddOns = true } label: {
             HStack(spacing: 10) {
                 Image(systemName: "arrow.down.circle")
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Updates and DLC").lineLimit(1).minimumScaleFactor(0.8)
-                    Text(verbatim: parts.isEmpty ? "None".localized : parts.joined(separator: " · "))
+                    Text(verbatim: addOnsSummary ?? " ")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
                 }
             }
@@ -942,9 +986,14 @@ struct GameDetailView: View {
             .padding(.horizontal, 16)
             .glassCard(cornerRadius: 18)
         }
-        .accessibilityIdentifier("game.switchAddOns")
-        .id(showSwitchAddOns) // read the installed state again after the sheet closes
-        .padFocusable("switchAddOns") { showSwitchAddOns = true }
+        .accessibilityIdentifier("game.addOns")
+        .padFocusable("addOns") { showAddOns = true }
+        // Read again after the sheet closes.
+        .task(id: showAddOns) {
+            guard !showAddOns else { return }
+            let file = library.fileURL(for: game)
+            addOnsSummary = await Task.detached(priority: .utility) { GameAddOns.read(game, file: file).summary }.value
+        }
     }
 
     private func settingsButton(height: CGFloat) -> some View {
@@ -1002,7 +1051,8 @@ struct GameDetailView: View {
     /// controller handling (a sheet): the page's own handler stays quiet so B doesn't close it underneath.
     private var padBusy: Bool {
         playing != nil || padMenu != nil || changingSystem || editingFacts || renaming != nil || naming != nil
-            || confirmDelete || vitaFormatAlert || encrypted3DS || showSaveFiles || showSwitchAddOns || showPreferences
+            || confirmDelete || vitaFormatAlert || encrypted3DS || showSaveFiles || showPreferences
+            || showSaves || showAddOns
             || showNetplay || showVitaSystemFiles || decryption != nil || n3dsDecryption != nil || showCoverPicker
             || showPhotoPicker || showShortcutHelp || pickingPS2BIOS || pickingSystemCard || pickingNeoGeoBIOS
             || pickingConsoleBIOS || pickingArcadeDisk || pickingArcadeBIOS || showCheatsFromHint

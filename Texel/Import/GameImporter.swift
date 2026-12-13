@@ -314,10 +314,10 @@ final class ImportSession {
     }
 
     /// Room kept free after an import so iOS and the game's own saves still have space.
-    private static let spaceMargin: Int64 = 300 * 1024 * 1024
+    static let spaceMargin: Int64 = 300 * 1024 * 1024
 
     /// Space iOS will make available for files the player chose to keep (it may clear caches to find it).
-    private static func freeSpace(at url: URL) -> Int64? {
+    static func freeSpace(at url: URL) -> Int64? {
         #if DEBUG
         // Test hook: `-importFreeSpace <bytes>` pretends the device has only this much room.
         if let override = UserDefaults.standard.object(forKey: "importFreeSpace") as? Int64 { return override }
@@ -332,7 +332,7 @@ final class ImportSession {
         return (ns.userInfo[NSUnderlyingErrorKey] as? Error).map(isOutOfSpace) ?? false
     }
 
-    private static func notEnoughSpace(_ source: String, needed: Int64, free: Int64) -> String {
+    static func notEnoughSpace(_ source: String, needed: Int64, free: Int64) -> String {
         let format = { ByteCountFormatter.string(fromByteCount: max($0, 0), countStyle: .file) }
         return String(format: "%@: not enough space on this %@. It needs about %@ and %@ is free. Delete some apps, videos or games, then add it again.".localized,
                       source, UIDevice.current.model, format(needed + spaceMargin), format(free))

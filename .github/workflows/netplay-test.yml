@@ -1,0 +1,52 @@
+name: Online test (iPhone half)
+
+# The iPhone's half of the test in kestrel-android's docs/online-cores.md ("First"): the same program with the same
+# recorded buttons, whose results the Android and Windows halves compare with these. Runs on the arm64 iOS Simulator.
+on:
+  push:
+    branches: [exp/reskin]
+    paths: ["Tools/netplay-test/**", ".github/workflows/netplay-test.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netplay-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+      - name: Build the cores
+        run: bash Tools/netplay-test/build_cores.sh build/cores stella gearcoleco
+      - name: Build the runner
+        run: Tools/boot-tests/build_runner.sh build/boot_runner
+      - name: Boot a simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          read -r runtime device < <(xcrun simctl list runtimes -j | python3 -c '
+          import json, sys
+          r = [x for x in json.load(sys.stdin)["runtimes"] if x.get("platform") == "iOS" and x.get("isAvailable")][-1]
+          d = [t["identifier"] for t in r.get("supportedDeviceTypes", []) if t.get("productFamily") == "iPhone"]
+          print(r["identifier"], d[-1])')
+          udid=$(xcrun simctl create kestrel-netplay-test "$device" "$runtime")
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b > /dev/null
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Run
+        run: bash Tools/netplay-test/run.sh "${{ steps.sim.outputs.udid }}" build/cores build/boot_runner netplay-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: netplay-results
+          path: netplay-results
+          retention-days: 30

@@ -22,6 +22,7 @@
 #include <signal.h>
 #include <unistd.h>
 #include <zlib.h>
+#include <CommonCrypto/CommonDigest.h>
 #include "libretro.h"
 #ifdef BOOTTEST_VULKAN
 // The app's own Vulkan frontend half (Texel/Emulation/HardwareRender), on the MoltenVK simulator slice.
@@ -373,7 +374,29 @@ static size_t RETRO_CALLCONV audioBatch(const int16_t *data, size_t frames) { if
 static void RETRO_CALLCONV inputPoll(void) {}
 static uint64_t runFrame;
 static int pressStartAt = -1;
+// --kinp (Tools/netplay-test): recorded buttons, 12 bytes per player per frame (kestrel-android docs/netplay.md):
+// buttons int32 (bit n = RETRO_DEVICE_ID_JOYPAD n), then left X, left Y, right X, right Y (int16), little-endian.
+static NSData *kinp;
+static unsigned kinpPlayers, kinpFrames;
+static int16_t kinpRead16(const uint8_t *p) { return (int16_t)(uint16_t)(p[0] | p[1] << 8); }
+static int16_t recordedInput(unsigned port, unsigned device, unsigned index, unsigned id) {
+    if (port >= kinpPlayers || runFrame >= kinpFrames) return 0;
+    const uint8_t *p = (const uint8_t *)kinp.bytes + 10 + ((size_t)runFrame * kinpPlayers + port) * 12;
+    uint32_t buttons = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+    switch (device & RETRO_DEVICE_MASK) {
+    case RETRO_DEVICE_JOYPAD:
+        if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)(buttons & 0xFFFF);
+        return id < 16 && (buttons >> id & 1) ? 1 : 0;
+    case RETRO_DEVICE_ANALOG:
+        if (index > 1 || id > 1) return 0;
+        return kinpRead16(p + 4 + index * 4 + id * 2);
+    default:
+        return 0;
+    }
+}
+
 static int16_t RETRO_CALLCONV inputState(unsigned port, unsigned device, unsigned index, unsigned id) {
+    if (kinp) return recordedInput(port, device, index, id);
     (void)index;
     // Optional: hold Start for a few frames once, to get past a title screen.
     bool start = pressStartAt >= 0 && runFrame >= (uint64_t)pressStartAt && runFrame < (uint64_t)pressStartAt + 6 && port == 0;
@@ -480,9 +503,16 @@ static double now(void) {
     return (double)t.tv_sec + t.tv_nsec / 1e9;
 }
 
+static void sha1Hex(const void *data, size_t length, char out[41]) {
+    unsigned char digest[CC_SHA1_DIGEST_LENGTH];
+    CC_SHA1(data, (CC_LONG)length, digest);
+    for (int i = 0; i < CC_SHA1_DIGEST_LENGTH; i++) snprintf(out + i * 2, 3, "%02x", digest[i]);
+}
+
 static void usage(void) {
     fprintf(stderr, "usage: boot_runner --core <binary> --content <file> [--frames N] [--state-frames N] [--fullpath]\n"
-                    "       [--init-first] [-o key=value]... [--png out.png] [--start-at N] [--timeout S] [--system-dir D] [--save-dir D]\n");
+                    "       [--init-first] [-o key=value]... [--png out.png] [--start-at N] [--timeout S] [--system-dir D] [--save-dir D]\n"
+                    "       [--kinp recording.kinp --result out.txt [--no-halfway]]\n");
     exit(2);
 }
 
@@ -491,7 +521,8 @@ int main(int argc, char **argv) {
         const char *vulkanPath = NULL;
         const char *corePath = NULL, *content = NULL, *png = NULL, *sys = NULL, *save = NULL;
         int frames = 300, stateFrames = 60, timeout = 0;
-        bool fullPath = false, initFirst = false;
+        bool fullPath = false, initFirst = false, halfway = true;
+        const char *kinpPath = NULL, *resultPath = NULL;
         for (int i = 1; i < argc; i++) {
             const char *a = argv[i];
             const char *next = i + 1 < argc ? argv[i + 1] : NULL;
@@ -507,10 +538,21 @@ int main(int argc, char **argv) {
             else if (!strcmp(a, "-o") && next) { addPreset(next); i++; }
             else if (!strcmp(a, "--vulkan") && next) { vulkanPath = next; i++; }
             else if (!strcmp(a, "--fullpath")) fullPath = true;
+            else if (!strcmp(a, "--kinp") && next) { kinpPath = next; i++; }
+            else if (!strcmp(a, "--result") && next) { resultPath = next; i++; }
+            else if (!strcmp(a, "--no-halfway")) halfway = false;
             else if (!strcmp(a, "--init-first")) initFirst = true;
             else usage();
         }
-        if (!corePath || !content) usage();
+        if (!corePath || !content || (kinpPath && !resultPath)) usage();
+        if (kinpPath) {
+            kinp = [NSData dataWithContentsOfFile:@(kinpPath)];
+            const uint8_t *k = kinp.bytes;
+            if (kinp.length < 10 || memcmp(k, "KINP", 4) || k[4] != 1) { fprintf(stderr, "not a version 1 .kinp\n"); exit(2); }
+            kinpPlayers = k[5];
+            kinpFrames = (unsigned)k[6] | (unsigned)k[7] << 8 | (unsigned)k[8] << 16 | (unsigned)k[9] << 24;
+            if (kinp.length != 10 + (size_t)kinpFrames * kinpPlayers * 12) { fprintf(stderr, ".kinp has the wrong length\n"); exit(2); }
+        }
         snprintf(systemDir, sizeof systemDir, "%s", sys ? sys : "/tmp/boottest-system");
         snprintf(saveDir, sizeof saveDir, "%s", save ? save : "/tmp/boottest-save");
         mkdir(systemDir, 0755);
@@ -545,6 +587,8 @@ int main(int argc, char **argv) {
         SYM(retro_serialize_size);
         SYM(retro_serialize);
         SYM(retro_unserialize);
+        SYM(retro_get_memory_data);
+        SYM(retro_get_memory_size);
         if (!core) {
             snprintf(error, sizeof error, "%s", dlerror());
         } else if (!p_retro_api_version || !p_retro_init || !p_retro_load_game || !p_retro_run || !p_retro_set_environment ||
@@ -618,7 +662,40 @@ int main(int argc, char **argv) {
                     }
                 }
             }
-            if (loaded) {
+            if (loaded && kinp) {
+                // Tools/netplay-test: frame f gets record f; before frame frames/2 the state is saved and loaded straight
+                // back; after every 120 frames, the SHA-1 of the state and of the main memory.
+                stage = "netplay";
+                FILE *r = fopen(resultPath, "w");
+                if (!r) { snprintf(error, sizeof error, "can't write %s", resultPath); loaded = false; }
+                else {
+                    fprintf(r, "%s@%s:ios-arm64\n", info.library_name ? info.library_name : "?", info.library_version ? info.library_version : "?");
+                    for (unsigned f = 0; f < kinpFrames && !error[0]; f++) {
+                        if (halfway && f == kinpFrames / 2) {
+                            size_t size = p_retro_serialize_size();
+                            void *state = size ? calloc(1, size) : NULL;
+                            if (!state || !p_retro_serialize(state, size) || !p_retro_unserialize(state, size))
+                                snprintf(error, sizeof error, "the halfway state didn't save and load");
+                            free(state);
+                        }
+                        runFrame = f;
+                        p_retro_run();
+                        if ((f + 1) % 120 != 0) continue;
+                        char stateHash[41] = "-", memoryHash[41] = "-";
+                        size_t size = p_retro_serialize_size();
+                        void *state = size ? calloc(1, size) : NULL;
+                        if (state && p_retro_serialize(state, size)) sha1Hex(state, size, stateHash);
+                        free(state);
+                        void *memory = p_retro_get_memory_data ? p_retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM) : NULL;
+                        size_t memorySize = p_retro_get_memory_size ? p_retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) : 0;
+                        if (memory && memorySize) sha1Hex(memory, memorySize, memoryHash);
+                        fprintf(r, "%u %s %s\n", f + 1, stateHash, memoryHash);
+                    }
+                    if (error[0]) fprintf(r, "error: %s\n", error);
+                    fclose(r);
+                    stage = error[0] ? "netplay" : "done";
+                }
+            } else if (loaded) {
                 stage = "run";
                 t0 = now();
                 for (int f = 0; f < frames; f++) {

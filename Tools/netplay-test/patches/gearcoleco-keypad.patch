@@ -1,0 +1,26 @@
+diff --git a/platforms/libretro/libretro.cpp b/platforms/libretro/libretro.cpp
+index 8e17622..30e38b9 100644
+--- a/platforms/libretro/libretro.cpp
++++ b/platforms/libretro/libretro.cpp
+@@ -2223,6 +2223,21 @@ static void update_input(void)
+         }
+     }
+ 
++    // Kestrel Lab: the app's on-screen keypad presses player 1's keypad through the keyboard's number row
++    // (1-9, 0, minus for *, equals for #), as it does for the Jaguar.
++    if (core->GetMachine() != GC_MACHINE_ADAM)
++    {
++        static const unsigned keypad_keys[12] = { RETROK_1, RETROK_2, RETROK_3, RETROK_4, RETROK_5, RETROK_6,
++                                                  RETROK_7, RETROK_8, RETROK_9, RETROK_MINUS, RETROK_0, RETROK_EQUALS };
++        static const GC_Keys keypad_values[12] = { Keypad_1, Keypad_2, Keypad_3, Keypad_4, Keypad_5, Keypad_6,
++                                                   Keypad_7, Keypad_8, Keypad_9, Keypad_Asterisk, Keypad_0, Keypad_Hash };
++        for (int i = 0; i < 12; i++)
++        {
++            if (input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, keypad_keys[i]))
++                core->KeyPressed(Controller_1, keypad_values[i]);
++        }
++    }
++
+     if (spinner_support > 0)
+     {
+         for (int i=0; i<2; i++)

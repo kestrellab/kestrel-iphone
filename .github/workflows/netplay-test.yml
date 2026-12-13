@@ -5,7 +5,8 @@ name: Online test (iPhone half)
 on:
   push:
     branches: [exp/reskin]
-    paths: ["Tools/netplay-test/**", ".github/workflows/netplay-test.yml"]
+    paths: ["Tools/netplay-test/**", "Tools/boot-tests/boot_runner.m", "Tools/boot-tests/build_runner.sh",
+            ".github/workflows/netplay-test.yml"]
   workflow_dispatch:
 
 permissions:

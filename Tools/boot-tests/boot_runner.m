@@ -113,6 +113,7 @@ static void declareLegacy(const struct retro_variable *v) {
 }
 
 /// The app's rule (CoreOptions.value): its preset if the core lists that value, else the core's default.
+static bool givenOptionsOnly;  // --given-options-only: unset options read as nothing, not the declared default
 static const char *optionValue(const char *key) {
     Option *o = NULL;
     for (int i = 0; i < optionCount; i++) if (!strcmp(options[i].key, key)) { o = &options[i]; break; }
@@ -128,7 +129,7 @@ static const char *optionValue(const char *key) {
             strcat(badPresets, presetValues[i]);
         }
     }
-    return o ? o->def : NULL;
+    return o && !givenOptionsOnly ? o->def : NULL;
 }
 
 // MARK: - State
@@ -544,6 +545,7 @@ int main(int argc, char **argv) {
             else if (!strcmp(a, "--kinp") && next) { kinpPath = next; i++; }
             else if (!strcmp(a, "--result") && next) { resultPath = next; i++; }
             else if (!strcmp(a, "--no-halfway")) halfway = false;
+            else if (!strcmp(a, "--given-options-only")) givenOptionsOnly = true;
             else if (!strcmp(a, "--dump") && next) { dumpDir = next; i++; }
             else if (!strcmp(a, "--init-first")) initFirst = true;
             else usage();

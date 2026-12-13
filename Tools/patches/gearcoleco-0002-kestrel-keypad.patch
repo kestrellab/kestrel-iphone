@@ -1,0 +1,33 @@
+Kestrel Lab: the keypad of both players, the same in every Kestrel Lab app (docs/online-cores.md, section 3).
+For player p and key i (1 2 3 4 5 6 7 8 9 * 0 #, i from 0 to 11) the core asks input_state(p, RETRO_DEVICE_JOYPAD, 0, 16 + i),
+which is bit 16 + i of the buttons an online room sends. Player 1's keypad is also on the keyboard's number row (minus for *,
+equals for #), for the app's on-screen keypad. Frontends that know no button past 15 answer 0, so nothing else changes.
+
+diff --git a/platforms/libretro/libretro.cpp b/platforms/libretro/libretro.cpp
+--- a/platforms/libretro/libretro.cpp
++++ b/platforms/libretro/libretro.cpp
+@@ -2223,6 +2223,24 @@
+         }
+     }
+ 
++    // Kestrel Lab: both players' keypads (the patch's heading says how). Every keypad key is also on a button above,
++    // which lets it go again when it isn't held.
++    if (core->GetMachine() != GC_MACHINE_ADAM)
++    {
++        static const unsigned keypad_keys[12] = { RETROK_1, RETROK_2, RETROK_3, RETROK_4, RETROK_5, RETROK_6, RETROK_7, RETROK_8, RETROK_9, RETROK_MINUS, RETROK_0, RETROK_EQUALS };
++        static const GC_Keys keypad_values[12] = { Keypad_1, Keypad_2, Keypad_3, Keypad_4, Keypad_5, Keypad_6,
++                                                   Keypad_7, Keypad_8, Keypad_9, Keypad_Asterisk, Keypad_0, Keypad_Hash };
++        for (unsigned port = 0; port < 2; port++)
++        {
++            for (int i = 0; i < 12; i++)
++            {
++                if (input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, 16 + i) ||
++                    (port == 0 && input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, keypad_keys[i])))
++                    core->KeyPressed(static_cast<GC_Controllers>(port), keypad_values[i]);
++            }
++        }
++    }
++
+     if (spinner_support > 0)
+     {
+         for (int i=0; i<2; i++)

@@ -1,0 +1,52 @@
+diff --git a/src/os/libretro/StellaLIBRETRO.cxx b/src/os/libretro/StellaLIBRETRO.cxx
+--- a/src/os/libretro/StellaLIBRETRO.cxx
++++ b/src/os/libretro/StellaLIBRETRO.cxx
+@@ -40,6 +40,8 @@
+ }
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++uInt32 kestrel_seed = 0;
++
+ bool StellaLIBRETRO::create(const SettingsLIBRETRO& cfg, bool logging)
+ {
+   system_ready = false;
+@@ -49,7 +51,10 @@
+ 
+   myOSystem = std::make_unique<OSystemLIBRETRO>();
+ 
+-  const Settings::Options options;
++  // Kestrel Lab: a fixed seed for the random number generator (the core option kestrel_seed, read by
++  // libretro.cxx), so two machines starting the same game run it the same way. 0: from the clock, as before.
++  Settings::Options options;
++  if(kestrel_seed != 0) options["seed"] = static_cast<int>(kestrel_seed);
+   myOSystem->initialize(options);
+ 
+   // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+diff --git a/src/os/libretro/StellaLIBRETRO.hxx b/src/os/libretro/StellaLIBRETRO.hxx
+--- a/src/os/libretro/StellaLIBRETRO.hxx
++++ b/src/os/libretro/StellaLIBRETRO.hxx
+@@ -37,6 +37,9 @@
+ /**
+   This class wraps Stella core for easier libretro maintenance
+ */
++// Kestrel Lab: the seed for the random number generator, from the core option kestrel_seed (0: the clock).
++extern uInt32 kestrel_seed;
++
+ class StellaLIBRETRO
+ {
+   public:
+diff --git a/src/os/libretro/libretro.cxx b/src/os/libretro/libretro.cxx
+--- a/src/os/libretro/libretro.cxx
++++ b/src/os/libretro/libretro.cxx
+@@ -611,6 +611,11 @@
+   var.key = x; \
+   var.value = NULL; \
+   if(environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++
++  // Kestrel Lab: the online test's and online play's fixed seed (StellaLIBRETRO::create); unset or 0, the clock.
++  kestrel_seed = 0;
++  RETRO_GET("kestrel_seed")
++    kestrel_seed = static_cast<uInt32>(strtoul(var.value, nullptr, 10));
+ 
+   RETRO_GET("stella_filter")
+   {

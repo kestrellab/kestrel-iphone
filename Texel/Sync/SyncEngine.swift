@@ -662,6 +662,13 @@ final class SyncEngine {
     /// Gets each file of the kinds that are on that another device lists and this one doesn't have. Never replaces a
     /// local file; a file that hasn't arrived in the folder yet waits for the next sync.
     private func installExtras(status: @MainActor (String) -> Void) async throws {
+        // Files this device already has, by contents, whatever their path: one wanted under another path (a texture pack
+        // in a differently named folder, a manual named differently on the PC) is copied from here, never downloaded.
+        // On APFS the copy is a clone, so the bytes aren't stored twice either.
+        var here: [String: URL] = [:]
+        for kind in SyncExtraKind.allCases {
+            for (path, blob) in own.extras?[kind] ?? [:] where kind.includes(path) { here[blob.hash] = kind.localURL(path) }
+        }
         for kind in SyncExtraKind.allCases where syncs(kind) {
             let have = own.extras?[kind] ?? [:]
             var wanted: [String: SyncBlob] = [:]
@@ -696,8 +703,18 @@ final class SyncEngine {
             }
             for (path, blob) in wanted.sorted(by: { $0.key < $1.key }) {
                 try Task.checkCancellation()
-                guard kind.includes(path), locate(blob) != nil,
-                      !fm.fileExists(atPath: kind.localURL(path).path) else { continue }
+                guard kind.includes(path), !fm.fileExists(atPath: kind.localURL(path).path) else { continue }
+                if let source = here[blob.hash], source != kind.localURL(path),
+                   let size = try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize, Int64(size) == blob.size {
+                    let staged = scratch.appendingPathComponent(UUID().uuidString)
+                    if (try? fm.copyItem(at: source, to: staged)) != nil {
+                        try disk.installExtra(kind, path: path, staged: staged)
+                        try? fm.removeItem(at: staged)
+                        SyncLog.write("extras: \(path) copied from this device's own copy, not downloaded")
+                        continue
+                    }
+                }
+                guard locate(blob) != nil else { continue }
                 await status(String(format: "Downloading %@".localized, (path as NSString).lastPathComponent))
                 let folder = try await download(["file": blob])
                 defer { try? fm.removeItem(at: folder) }

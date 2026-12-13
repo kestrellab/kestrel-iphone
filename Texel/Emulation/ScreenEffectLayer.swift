@@ -22,12 +22,15 @@ extension ScreenEffect {
         case .lcd: "screenEffectLCD"
         case .crt: "screenEffectCRT"
         case .scanlines: "screenEffectScanlines"
+        case .pocketGreen: "screenEffectPocketGreen"
+        case .softPanel: "screenEffectSoftPanel"
+        case .arcadeTube: "screenEffectArcadeTube"
         }
     }
 
-    /// CRT works in linear light: its frame and drawable use sRGB pixel formats so the GPU converts for free.
-    /// The other two work on the gamma-encoded values, as their originals do.
-    var usesLinearLight: Bool { self == .crt }
+    /// CRT and Arcade Tube work in linear light: their frame and drawable use sRGB pixel formats so the GPU converts
+    /// for free. The others work on the gamma-encoded values.
+    var usesLinearLight: Bool { self == .crt || self == .arcadeTube }
 
     /// How many frame lines make one of the console's lines: 2 for 480-line frames (N64 and PlayStation
     /// interlaced modes, or a raised internal resolution), so scanlines and the LCD grid keep the console's size.

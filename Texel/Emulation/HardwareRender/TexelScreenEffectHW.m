@@ -23,6 +23,9 @@ static NSString *function_name(int effect) {
     case TEXEL_EFFECT_LCD: return @"screenEffectLCD";
     case TEXEL_EFFECT_CRT: return @"screenEffectCRT";
     case TEXEL_EFFECT_SCANLINES: return @"screenEffectScanlines";
+    case TEXEL_EFFECT_POCKET_GREEN: return @"screenEffectPocketGreen";
+    case TEXEL_EFFECT_SOFT_PANEL: return @"screenEffectSoftPanel";
+    case TEXEL_EFFECT_ARCADE_TUBE: return @"screenEffectArcadeTube";
     default: return nil;
     }
 }
@@ -77,14 +80,14 @@ bool texel_effect_encode(void *queue, int effect, float p0, float p1, void *inpu
     // The console's grid: the frame's own lines, or a half or a third of them at a raised internal resolution.
     float height = (float)source.height;
     float divisor = fmaxf(1, roundf(height / 240));
-    bool crt = effect == TEXEL_EFFECT_CRT;
+    bool crt = effect == TEXEL_EFFECT_CRT || effect == TEXEL_EFFECT_ARCADE_TUBE;
     struct effect_uniforms uniforms = {
         .source_origin = simd_make_float2(0, 0),
         .source_size = simd_make_float2((float)source.width, height),
         .texture_size = simd_make_float2((float)source.width, height),
         .output_size = simd_make_float2((float)target.width, (float)target.height),
         .grid_size = simd_make_float2(fmaxf(1, roundf(source.width / divisor)), fmaxf(1, roundf(height / divisor))),
-        // CRT works in linear light: it converts on its own whatever side isn't sRGB-typed.
+        // CRT and Arcade Tube work in linear light: it converts on its own whatever side isn't sRGB-typed.
         .flags = simd_make_float2(crt && !is_srgb(source.pixelFormat) ? 1 : 0, crt && !is_srgb(target.pixelFormat) ? 1 : 0),
         .parameters = simd_make_float4(p0, p1, 0, 0),
     };

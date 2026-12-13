@@ -65,9 +65,9 @@ void texel_hw_set_upscaler(int mode);
 /// True once at least one frame of this context has been shown through the upscaler.
 bool texel_hw_upscaler_active(void);
 
-/// A screen effect over the picture (ScreenEffect.hardwareCode: 0 none, 1 LCD grid, 2 CRT, 3 scanlines) with its
-/// first two parameters. Drawn at the drawable's size in MetalFX's place, so it wins when both are on. Takes effect
-/// on the next frame; any thread.
+/// A screen effect over the picture (ScreenEffect.hardwareCode: 0 none, 1 LCD grid, 2 CRT, 3 scanlines, 4 Pocket Green,
+/// 5 Soft Panel, 6 Arcade Tube) with its first two parameters. Drawn at the drawable's size in MetalFX's place, so it
+/// wins when both are on. Takes effect on the next frame; any thread.
 void texel_hw_set_screen_effect(int effect, float parameter0, float parameter1);
 
 /// The size of the swapchain the last frame was drawn to. False before the first frame.

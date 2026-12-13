@@ -875,7 +875,7 @@ struct GamePreferencesView: View {
         case .screenEffect:
             let global = ScreenEffect.global(for: game.system)
             return [Choice(id: "", title: String(format: "Use default (%@)".localized, global.title.localized))]
-                + ScreenEffect.allCases.map { Choice(id: $0.rawValue, title: $0.title, detail: $0.summary) }
+                + ScreenEffect.choices(for: game.system).map { Choice(id: $0.rawValue, title: $0.title, detail: $0.summary) }
         case .core:
             let automatic = CoreChoice.systemDefault(for: game.system) == nil ? CoreChoice.automaticSummary(for: game.system) : nil
             let first = Choice(id: "", title: String(format: "Use default (%@)".localized, CoreChoice.defaultTitle(for: game.system)),

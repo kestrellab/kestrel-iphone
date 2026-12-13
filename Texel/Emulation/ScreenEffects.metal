@@ -247,3 +247,146 @@ fragment float4 screenEffectCRT(ScreenEffectVertex in [[stage_in]],
     if (u.flags.y > 0.5) colour = pow(saturate(colour), 1.0 / 2.2);
     return float4(colour, 1.0);
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Pocket Green, Soft Panel and Arcade Tube: original Kestrel code (GPL-3.0), one pass each like the effects above.
+// Each runs only while it is chosen; with no effect the frame never comes through these shaders.
+
+constant float3 kLuma = float3(0.299, 0.587, 0.114);
+
+// How visible a grid can be at this size: none while a console pixel covers fewer than two screen pixels (a grid
+// would only shimmer), full from four.
+static inline float gridVisibility(constant ScreenEffectUniforms &u) {
+    float scale = min(u.outputSize.x / u.gridSize.x, u.outputSize.y / u.gridSize.y);
+    return smoothstep(2.0, 4.0, scale);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Pocket Green: each console pixel becomes a square dot in one of four shades of pea green, picked by its
+// brightness, and the bare panel shows between the dots.
+//
+// parameters.x: how much of the bare panel shows at the dots' edges.
+
+constant float3 kPocketShades[4] = {
+    float3(0.098, 0.188, 0.110),
+    float3(0.247, 0.388, 0.204),
+    float3(0.553, 0.659, 0.278),
+    float3(0.792, 0.851, 0.522),
+};
+
+fragment float4 screenEffectPocketGreen(ScreenEffectVertex in [[stage_in]],
+                                        texture2d<float> frame [[texture(0)]],
+                                        constant ScreenEffectUniforms &u [[buffer(0)]]) {
+    float2 position = in.uv * u.gridSize;
+    float2 cell = floor(position);
+    float2 local = abs(position - cell - 0.5);
+
+    float brightness = dot(gridTexel(frame, cell, u), kLuma);
+    int shade = int(clamp(floor(brightness * 4.0), 0.0, 3.0));
+    float3 colour = kPocketShades[shade];
+
+    float edge = smoothstep(0.30, 0.5, max(local.x, local.y)) * gridVisibility(u);
+    float3 panel = kPocketShades[3] * 0.94;
+    colour = mix(colour, panel, edge * u.parameters.x);
+    return float4(colour, 1.0);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Soft Panel: a gently blurred, slightly washed-out handheld screen with a faint grid. The sharp pixel and the
+// filtered picture are blended, the colours drift towards grey, blacks lift a little, and fine lines show between
+// the pixels.
+//
+// parameters.x: how dark the lines between pixels are. parameters.y: how far colours wash towards grey.
+// parameters.z: 1 darkens mid-tones, as the LCD grid does for the Game Boy family.
+
+constant float kSoftPanelBlend = 0.6;
+
+fragment float4 screenEffectSoftPanel(ScreenEffectVertex in [[stage_in]],
+                                      texture2d<float> frame [[texture(0)]],
+                                      constant ScreenEffectUniforms &u [[buffer(0)]]) {
+    float2 position = in.uv * u.gridSize;
+    float2 cell = floor(position);
+    float2 local = abs(position - cell - 0.5);
+
+    float3 sharp = gridTexel(frame, cell, u);
+    float3 soft = gridSample(frame, position, u);
+    float3 colour = mix(sharp, soft, kSoftPanelBlend);
+
+    colour = mix(colour, float3(dot(colour, kLuma)), u.parameters.y);
+    colour = colour * 0.94 + 0.035;
+    if (u.parameters.z > 0.5) colour *= 0.7 + 0.3 * colour;
+
+    float lines = smoothstep(0.34, 0.5, max(local.x, local.y)) * gridVisibility(u);
+    colour *= 1.0 - u.parameters.x * lines;
+    return float4(colour, 1.0);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Arcade Tube: a cabinet monitor. A deeper curve than CRT, rounded dark corners, scanline beams that widen with
+// brightness, a vertical stripe mask and a light vignette. Works in linear light like CRT (sRGB formats, or the
+// flags for the PSP's Vulkan frames).
+//
+// parameters.x: brightness boost.
+
+constant float kTubeWarpX = 0.06;
+constant float kTubeWarpY = 0.08;
+constant float kTubeCorner = 0.05;     // corner radius, as a share of the drawable's shorter side
+constant float kTubeScan = 10.0;       // how quickly a beam fades away from its line's centre
+constant float kTubeSharpen = 0.75;    // 0 is plain linear filtering along the line, 1 is fully sharpened
+constant float kTubeMaskDark = 0.7;
+constant float kTubeMaskLight = 1.3;
+
+static inline float2 tubeWarp(float2 uv) {
+    uv = uv * 2.0 - 1.0;
+    uv *= float2(1.0 + uv.y * uv.y * kTubeWarpX, 1.0 + uv.x * uv.x * kTubeWarpY);
+    return uv * 0.5 + 0.5;
+}
+
+// A beam's light `away` lines from its centre: bright pixels make wider beams.
+static inline float3 tubeBeam(float3 colour, float away) {
+    return colour * exp2(-kTubeScan * away * away / mix(float3(0.45), float3(1.0), colour));
+}
+
+fragment float4 screenEffectArcadeTube(ScreenEffectVertex in [[stage_in]],
+                                       texture2d<float> frame [[texture(0)]],
+                                       constant ScreenEffectUniforms &u [[buffer(0)]]) {
+    float2 uv = tubeWarp(in.uv);
+
+    // A rounded rectangle in screen pixels, black outside with a one-pixel fade.
+    float radius = kTubeCorner * min(u.outputSize.x, u.outputSize.y);
+    float2 halfSize = u.outputSize * 0.5;
+    float2 corner = abs((uv - 0.5) * u.outputSize) - (halfSize - radius);
+    float outside = length(max(corner, float2(0.0))) + min(max(corner.x, corner.y), 0.0) - radius;
+    float visible = saturate(0.5 - outside);
+    if (visible <= 0.0) return float4(0.0, 0.0, 0.0, 1.0);
+
+    float2 position = uv * u.gridSize;
+    // Along the line: sharpened towards each pixel's centre, a little of the plain filter kept.
+    float centre = floor(position.x) + 0.5;
+    float offset = position.x - centre;
+    float x = mix(position.x, centre + 4.0 * offset * offset * offset, kTubeSharpen);
+    // The two nearest lines and how far this point is from the first.
+    float row = floor(position.y - 0.5);
+    float between = position.y - 0.5 - row;
+
+    float3 upper = gridSample(frame, float2(x, row + 0.5), u);
+    float3 lower = gridSample(frame, float2(x, row + 1.5), u);
+    if (u.flags.x > 0.5) {
+        upper = pow(upper, 2.2);
+        lower = pow(lower, 2.2);
+    }
+    float3 colour = tubeBeam(upper, between) + tubeBeam(lower, 1.0 - between);
+
+    int stripe = int(in.position.x) % 3;
+    float3 mask = float3(kTubeMaskDark);
+    if (stripe == 0) mask.r = kTubeMaskLight;
+    else if (stripe == 1) mask.g = kTubeMaskLight;
+    else mask.b = kTubeMaskLight;
+
+    float2 edges = uv * (1.0 - uv);
+    float vignette = 0.85 + 0.15 * saturate(edges.x * edges.y * 16.0);
+
+    colour *= u.parameters.x * mask * vignette * visible;
+    if (u.flags.y > 0.5) colour = pow(saturate(colour), 1.0 / 2.2);
+    return float4(colour, 1.0);
+}

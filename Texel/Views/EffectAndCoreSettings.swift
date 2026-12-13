@@ -22,6 +22,11 @@ struct ScreenEffectDefaultList: View {
         _focus = State(initialValue: stored)
     }
 
+    /// The effects that suit this group of consoles (the sample stands for the group).
+    private var options: [ScreenEffect] {
+        ScreenEffect.choices(forGroup: ScreenEffect.handhelds.contains(sample) ? ScreenEffect.handhelds : ScreenEffect.tvConsoles)
+    }
+
     /// The effect a controller is on, else the chosen one.
     private var shown: ScreenEffect { pad.isConnected ? focus : effect }
 
@@ -32,11 +37,11 @@ struct ScreenEffectDefaultList: View {
                     ScreenEffectPreview(effect: shown, system: sample, gamePicture: nil, showsGamePicture: $showsGamePicture)
                 }
                 Section {
-                    ForEach(ScreenEffect.allCases) { option in
+                    ForEach(options) { option in
                         row(option)
                     }
                 } footer: {
-                    Text("Each game can choose its own in its settings, where the preview shows the game's own picture.")
+                    Text("Each game can choose its own in its settings, where the preview shows the game's own picture. Pocket Green is for the Game Boy family, Soft Panel for handhelds and Arcade Tube for TV consoles.")
                 }
             }
             .onChange(of: focus) { _, value in
@@ -75,7 +80,7 @@ struct ScreenEffectDefaultList: View {
     }
 
     private func handle(_ command: PadCommand) {
-        let all = ScreenEffect.allCases
+        let all = options
         let index = all.firstIndex(of: focus) ?? 0
         switch command {
         case .up, .left: focus = all[max(0, index - 1)]

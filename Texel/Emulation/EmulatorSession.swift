@@ -470,6 +470,14 @@ final class EmulatorSession {
         WiiPhoneMotion.shared.recenter()
     }
 
+    @ObservationIgnored private var handheldMotion: Bool?
+
+    /// 3DS games only: real motion readings while on, a console lying still while off.
+    func setHandheldMotion(_ enabled: Bool) {
+        handheldMotion = enabled
+        HandheldMotion.shared.configure(enabled: enabled, paused: phase == .paused)
+    }
+
     func setRearTouch(_ rear: Bool) {
         // Before the game starts nothing else touches the core; then off the main thread, in order with the rest.
         guard core != nil else { input.setVitaRearOnly(rear); return }
@@ -1260,6 +1268,7 @@ final class EmulatorSession {
         }
         if phoneMotion { WiiPhoneMotion.shared.configure(enabled: true, paused: true) }
         ControllerRumble.shared.setPaused(true)
+        if let handheldMotion { HandheldMotion.shared.configure(enabled: handheldMotion, paused: true) }
         phase = .paused
         audio.flush()
         flushCoreNVRAM()
@@ -1291,6 +1300,7 @@ final class EmulatorSession {
 
     func resume() {
         if phoneMotion { WiiPhoneMotion.shared.configure(enabled: true) }
+        if let handheldMotion { HandheldMotion.shared.configure(enabled: handheldMotion) }
         guard phase == .paused else { return }
         let vita = input.system == .vita
         let ps2 = usesDirectPS2Metal ? core : nil
@@ -1316,6 +1326,11 @@ final class EmulatorSession {
         stopCount += 1
         retireTextFrame()
         if phoneMotion { WiiPhoneMotion.shared.configure(enabled: false) }
+        if handheldMotion != nil {
+            handheldMotion = nil
+            HandheldMotion.shared.use(controller: nil)
+            HandheldMotion.shared.configure(enabled: false, running: false)
+        }
         guard let core else { return }
         // Kestrel Lab diagnostics: a "closing" with no "closed" after it means closing waited for a core that never
         // finished its frame; neither means the app ended without the game being closed.

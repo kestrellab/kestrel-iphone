@@ -71,6 +71,8 @@ struct GamePreferences: Codable, Equatable {
     /// Aim with iPhone, while iPhone motion is on; nil is on.
     var wiiPhoneAim: Bool?
     var wiiStickSwing: Bool?
+    /// 3DS: motion from the device or player 1's controller; nil uses the default (on).
+    var n3dsMotion: Bool?
     /// Nil starts the game with the controller `WiiController.suggested(forGameID:)` picks for it.
     var wiiController: WiiController?
     /// Nil is Automatic: a Pro Controller, or handheld for a Switch game that refuses one.

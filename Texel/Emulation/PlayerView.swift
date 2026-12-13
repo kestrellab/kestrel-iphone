@@ -139,6 +139,8 @@ struct PlayerView: View {
     @AppStorage("wii.motionPlus") private var defaultMotionPlus = false
     @AppStorage("wii.phoneMotion") private var defaultPhoneMotion = false
     @AppStorage("wii.stickSwing") private var defaultStickSwing = false
+    /// 3DS motion (the device's or player 1's controller's tilt), on unless turned off for a game in its pause menu.
+    @AppStorage("n3ds.motion") private var defaultHandheldMotion = true
     @State private var translateGame = false
     @AppStorage("translation.source") private var sourceLanguage = "ja"
     @AppStorage("translation.target") private var targetLanguage = "en"
@@ -214,7 +216,7 @@ struct PlayerView: View {
         // Controller focus follows this order, which matches the menu: settings, restart and exit come right after the
         // game column.
         case resume, musicSource, track, playback, brightness, sound, preferences, restart, exit, quickRewind, save, load, rewind, disc, lynxRotation, tvSwap
-        case translate, ambientGlow, fastForward, sourceLanguage, targetLanguage, playerOne, rearTouch, wiiController, motionPlus, phoneMotion, phoneAim, recenterAim, stickSwing
+        case translate, ambientGlow, fastForward, sourceLanguage, targetLanguage, playerOne, rearTouch, handheldMotion, wiiController, motionPlus, phoneMotion, phoneAim, recenterAim, stickSwing
         case cheats, manual, controllerLook, skinChoice, touchControls, adjustPicture, resetPicture, screenshot, pictureInPicture, netplay
     }
 
@@ -235,6 +237,7 @@ struct PlayerView: View {
             case .sourceLanguage, .targetLanguage: game.system.supportsTextTranslation && translateGame
             case .playerOne: pad.seats.count > 1
             case .rearTouch: game.system == .vita
+            case .handheldMotion: game.system == .n3ds
             case .wiiController, .motionPlus, .phoneMotion, .stickSwing: game.system == .wii
             case .phoneAim: game.system == .wii && phoneMotion.wrappedValue
             case .recenterAim: phoneAiming
@@ -910,6 +913,11 @@ struct PlayerView: View {
                     }
                 }
             }
+            if game.system == .n3ds {
+                menuToggle(.handheldMotion, "Motion controls", isOn: handheldMotion)
+                    .onChange(of: handheldMotion.wrappedValue) { session.setHandheldMotion(handheldMotion.wrappedValue) }
+                if handheldMotion.wrappedValue { Text(handheldMotionHint.localized).font(.caption) }
+            }
             if game.system == .wii {
                 menuRow(.wiiController, "Wii controller", "gamecontroller.fill", value: wiiController.title)
                 Text(wiiControllerHint.localized).font(.caption)
@@ -1025,6 +1033,17 @@ struct PlayerView: View {
 
     private var stickSwing: Binding<Bool> { wiiSetting(\.wiiStickSwing, fallback: defaultStickSwing) }
 
+    private var handheldMotion: Binding<Bool> { wiiSetting(\.n3dsMotion, fallback: defaultHandheldMotion) }
+
+    /// Which sensors move the 3DS: player 1's controller when it has them, otherwise the device itself.
+    private var handheldMotionHint: String {
+        switch HandheldMotion.shared.source {
+        case .controller: "Tilt and turn your controller to move the 3DS."
+        case .phone: "Tilt and turn your device to move the 3DS."
+        case nil: "Connect a controller with motion sensors, such as a DualSense, to use motion."
+        }
+    }
+
     private var translationEnabled: Binding<Bool> {
         Binding(get: { translateGame }, set: { enabled in
             translateGame = enabled
@@ -1037,7 +1056,7 @@ struct PlayerView: View {
     private func menuToggle(_ item: MenuItem, _ title: String, isOn: Binding<Bool>) -> some View {
         let symbol = switch item {
         case .translate: "character.bubble"
-        case .motionPlus: "gyroscope"
+        case .motionPlus, .handheldMotion: "gyroscope"
         case .phoneMotion: "iphone.radiowaves.left.and.right"
         case .phoneAim: "scope"
         case .stickSwing: "hand.wave"
@@ -1143,6 +1162,7 @@ struct PlayerView: View {
         case .phoneMotion: phoneMotion.wrappedValue.toggle()
         case .phoneAim: phoneAim.wrappedValue.toggle()
         case .recenterAim: recenterPhoneAim()
+        case .handheldMotion: handheldMotion.wrappedValue.toggle()
         case .stickSwing: stickSwing.wrappedValue.toggle()
         case .ambientGlow: ambientGlow.toggle()
         case .brightness: break
@@ -1462,6 +1482,7 @@ struct PlayerView: View {
 
     private func updateControllerSeats() {
         let seats = pad.gameControllers(touchPlayerOne: touchPlayerOne)
+        if game.system == .n3ds { HandheldMotion.shared.use(controller: seats.first ?? nil) }
         session.updatePlayers(seats, motionPlus: game.system == .wii && motionPlus.wrappedValue,
                               wiiController: game.system == .wii ? wiiController : .nunchuk)
         // Phones joined as controllers take the ports no controller holds, after player 1 (this phone).
@@ -1492,7 +1513,7 @@ struct PlayerView: View {
         // And the sound latency.
         session.setSoundLatency(preferences.soundLatency())
         // Game settings can change the Wii controller while the game runs.
-        if game.system == .wii { wiiPreferences = preferences }
+        if game.system == .wii || game.system == .n3ds { wiiPreferences = preferences }
         updateControllerSeats()
     }
 
@@ -1505,6 +1526,7 @@ struct PlayerView: View {
             vitaTouchMode = GamePreferences.read(game.id).vitaTouchMode ?? .front
             session.setRearTouch(vitaTouchMode == .rear)
         }
+        if game.system == .n3ds { wiiPreferences = GamePreferences.read(game.id) }
         if game.system == .wii {
             wiiPreferences = GamePreferences.read(game.id)
             wiiGameID = GameIdentifier.serial(primary: library.fileURL(for: game), extras: [], system: .wii)
@@ -1520,6 +1542,7 @@ struct PlayerView: View {
         session.setRewindEnabled(game.system.rewindAvailable)
         applyControllerPreference()
         session.setPhoneMotion(phoneMotion.wrappedValue && game.system == .wii, aim: phoneAim.wrappedValue)
+        if game.system == .n3ds { session.setHandheldMotion(handheldMotion.wrappedValue) }
         session.setSwing(stickSwing.wrappedValue && game.system == .wii)
         ExternalGameDisplay.shared.session = session
         // The Picture in Picture window's play and pause buttons.

@@ -567,6 +567,14 @@ enum LibretroHost {
             }, get_sensor_input: { port, id in WiiPhoneMotion.shared.value(port: port, id: id) })
             data.storeBytes(of: sensors, as: retro_sensor_interface.self)
             return true
+        case 25 | 0x10000 where kind == .azahar:
+            // The 3DS's gyroscope and accelerometer, from the phone or player 1's controller.
+            guard let data else { return false }
+            let sensors = retro_sensor_interface(set_sensor_state: { port, action, _ in
+                HandheldMotion.shared.request(port: port, action: UInt32(action.rawValue))
+            }, get_sensor_input: { port, id in HandheldMotion.shared.value(port: port, id: id) })
+            data.storeBytes(of: sensors, as: retro_sensor_interface.self)
+            return true
         case 57 where kind == .dolphin || kind?.isComputer == true: // GET_DISK_CONTROL_INTERFACE_VERSION
             data?.storeBytes(of: UInt32(1), as: UInt32.self)
             return data != nil

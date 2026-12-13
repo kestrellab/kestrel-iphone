@@ -165,6 +165,10 @@ final class SwitchCore: @unchecked Sendable {
     /// vibration (MeloNX patch 0048). Nil in older engines.
     let rumbleHandler: (@convention(c) (RumbleCallback?) -> Void)?
     typealias RumbleCallback = @convention(c) (Float, Float) -> Void
+    /// A game's title, publisher, version and icon for its cover (MeloNX patch 0057, from Texel 1.0.7): game path, data
+    /// folder, MoltenVK path and an output folder, where it writes info.json and icon.jpg. 1 read, 0 unreadable (or no
+    /// keys), -1 a game is running. Nil in older engines. See `SwitchEngineGameInfo`.
+    let gameInfo: (@convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>, UnsafePointer<CChar>, UnsafePointer<CChar>) -> Int32)?
     typealias KeyboardCallback = @convention(c) (Int32, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?,
                                                  UnsafePointer<CChar>?, Int32, Int32, Int32) -> Void
 
@@ -191,6 +195,7 @@ final class SwitchCore: @unchecked Sendable {
         cpuBusyNanoseconds = optional("texel_switch_cpu_busy_ns")
         cpuBusiestNanoseconds = optional("texel_switch_cpu_busiest_ns")
         rumbleHandler = optional("texel_switch_rumble_handler")
+        gameInfo = optional("texel_switch_game_info")
     }
 
     static func importKeys(_ url: URL, to destination: URL = SwitchCore.keysURL) throws {
@@ -252,6 +257,9 @@ final class SwitchSession {
     /// From a game's start until its engine has returned. The engine writes the game's graphics cache as it closes,
     /// so `SwitchGraphicsCache` is only cleared while this is false.
     static private(set) var engineRunning = false
+    /// True from a game's start until the engine has returned from it, so cover reads (`SwitchEngineGameInfo`, off the
+    /// main thread) wait.
+    nonisolated(unsafe) static var isOpen = false
     private(set) var error: String?
     private(set) var rendering = false
     private(set) var finished = false
@@ -387,6 +395,7 @@ final class SwitchSession {
             }
             self.core = core
             Self.current = self
+            Self.isOpen = true
             core.keyboardHandler?(SwitchSession.keyboardCallback)
             // Texel's game volume (the `-gameLevel` test argument overrides it through the arguments domain).
             core.volume?(Float(UserDefaults.standard.object(forKey: "gameLevel") as? Double ?? 1))
@@ -481,6 +490,7 @@ final class SwitchSession {
                     SwitchSession.record(text)
                 }
                 withExtendedLifetime((layer, frameImages)) {}
+                SwitchSession.isOpen = false
                 Task { @MainActor in
                     SwitchSession.engineRunning = false
                     timer?.invalidate()

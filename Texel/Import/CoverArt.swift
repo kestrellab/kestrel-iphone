@@ -444,8 +444,9 @@ actor CoverArt {
     }
 
     /// Fetches every kind of artwork for a game: the box scan, plus wide, portrait and banner art when the
-    /// service knows the game by exactly this name.
-    func fetchAll(originalName: String, title: String, system: GameSystem,
+    /// service knows the game by exactly this name. `nativeTitle` is the title the game itself carries (a Switch
+    /// game's own title, `SwitchGameInfo`); it is looked up first.
+    func fetchAll(originalName: String, title: String, system: GameSystem, nativeTitle: String? = nil,
                   kinds: Set<ArtKind> = Set(ArtKind.allCases)) async -> [ArtKind: Data] {
         // Screenshot mode supplies its own art; a lookup could put a real game's cover on an invented title.
         if ScreenshotMode.isOn { return [:] }
@@ -454,13 +455,23 @@ actor CoverArt {
             art[.box] = box.data
         }
         let catalogKinds = [ArtKind.wide, .portrait, .hero].filter(kinds.contains)
-        guard !catalogKinds.isEmpty, let game = await SteamGridDB.game(for: title, exactOnly: true) else { return art }
+        guard !catalogKinds.isEmpty, let game = await Self.catalogGame(title: title, nativeTitle: nativeTitle) else { return art }
         for kind in catalogKinds {
             if let first = await SteamGridDB.images(kind, for: game, limit: 1).first, let data = await download(first) {
                 art[kind] = data
             }
         }
         return art
+    }
+
+    /// The SteamGridDB entry for a game: by its own title first when known (a Switch game's library title comes from
+    /// its file name), then by its library title. Both exactly.
+    private static func catalogGame(title: String, nativeTitle: String?) async -> SteamGridDB.Game? {
+        if let nativeTitle, !nativeTitle.isEmpty, let game = await SteamGridDB.game(for: nativeTitle, exactOnly: true) {
+            return game
+        }
+        guard nativeTitle.map({ key($0) != key(title) }) ?? true else { return nil }
+        return await SteamGridDB.game(for: title, exactOnly: true)
     }
 
     func download(_ option: Option) async -> Data? {

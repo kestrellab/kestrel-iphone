@@ -62,15 +62,41 @@ final class PCNetplay {
     /// Consoles whose core is built from the same source at the same revision, with the same patches, here
     /// (Tools/build_core_classic.sh, build_core_mgba.sh, and build_core_extra.sh on the cores branches) and on the PC
     /// (cores/build-core.sh, build-core-more.sh), and which the PC plays online (EmulatorSession.SupportsNetplay). A
-    /// save state from one loads on the other and both run the same frames. Left out: the PlayStation and DS (the PC runs
-    /// their recompilers, the phone their interpreters), the Atari 2600 (Stella at two revisions), the Atari 5200 (a
-    /// keypad patch only the phone has), MSX (a computer: keyboards aren't sent) and Pokémon mini (its BIOS may differ).
+    /// save state from one loads on the other and both run the same frames. The Atari 2600, ColecoVision, Intellivision and
+    /// Atari 5200 were checked to run the same frames on all three apps (Tools/netplay-test). Left out: the PlayStation
+    /// and DS (the PC runs their recompilers, the phone their interpreters), MSX (a computer: keyboards aren't sent) and
+    /// Pokémon mini (its BIOS may differ).
     static let crossPlayCores: [GameSystem: LibretroCore.Kind] = [
         .nes: .mesen, .snes: .mesens, .genesis: .clownmdemu,
         .gb: .mgba, .gbc: .mgba, .gba: .mgba,
         .sg1000: .gearsystem, .masterSystem: .gearsystem, .gameGear: .gearsystem,
         .pcEngine: .pceFast, .ngp: .ngp, .wonderSwan: .wswan, .lynx: .handy, .virtualBoy: .vb, .atari7800: .prosystem,
+        .atari2600: .stella, .colecoVision: .gearcoleco, .intellivision: .freeintv, .atari5200: .a5200,
     ]
+
+    /// Each room core's build (kestrel-android docs/online-cores.md, section 1), the same text on Android and Windows:
+    /// the revision of the framework's SOURCE and patch set k1 (that core's patches all three apps share). When a core's
+    /// revision or a counted patch changes, its text must change here and in the other apps together.
+    static let builds: [LibretroCore.Kind: String] = [
+        .mesen: "mesen_libretro@0102910c+k1:interp",
+        .mesens: "mesens_libretro@9e4fdeb9+k1:interp",
+        .clownmdemu: "clownmdemu_libretro@004044c2+k1:interp",
+        .mgba: "mgba_libretro@26b7884b+k1:interp",
+        .gearsystem: "gearsystem_libretro@82c7ed23+k1:interp",
+        .pceFast: "mednafen_pce_fast_libretro@2e08e70f+k1:interp",
+        .ngp: "mednafen_ngp_libretro@a50d5ac2+k1:interp",
+        .wswan: "mednafen_wswan_libretro@4b012958+k1:interp",
+        .handy: "handy_libretro@bc55d462+k1:interp",
+        .vb: "mednafen_vb_libretro@3d8052cf+k1:interp",
+        .prosystem: "prosystem_libretro@8a880142+k1:interp",
+        .stella: "stella_libretro@f8fa2f1f+k1:interp",
+        .gearcoleco: "gearcoleco_libretro@cc4bea36+k1:interp",
+        .freeintv: "freeintv_libretro@23fdc033+k1:interp",
+        .a5200: "a5200_libretro@40c6f2f1+k1:interp",
+    ]
+
+    /// Consoles first played online in welcome version 2: a host that names no build is an older app, with other cores.
+    private static let needsBuild: Set<GameSystem> = [.atari2600, .colecoVision, .intellivision, .atari5200]
 
     static func supports(_ game: Game, file: URL?) -> Bool {
         guard !game.isDemo, let wanted = crossPlayCores[game.system], !isDisc(game, file: file) else { return false }
@@ -119,7 +145,9 @@ final class PCNetplay {
                 let identity = try Self.identity(of: file, cacheKey: key)
                 let info = PCNetplayGame(title: gameTitle, system: system, sha256: identity.sha256, contentKey: identity.contentKey,
                                          size: identity.size, core: kind.rawValue, options: [:])
-                let session = try await PCNetplaySession.host(game: info, name: name)
+                var offer = info
+                offer.build = Self.builds[kind]
+                let session = try await PCNetplaySession.host(game: offer, name: name)
                 await MainActor.run {
                     guard current == self.attempt, self.stage == .opening else { session.dispose(); return }
                     self.adopt(session)
@@ -186,6 +214,18 @@ final class PCNetplay {
                     message: String(format: "%@ (%@) can't be played between a PC and an iPhone yet.".localized, wanted.title, wanted.core))
             return
         }
+        // The same build: the same revision and patches, so both run the same frames (section 1).
+        let own = Self.builds[kind]
+        if let build = wanted.build, let own, build.caseInsensitiveCompare(own) != .orderedSame {
+            decline("they have another build of the emulator", can: [own],
+                    message: String(format: "Your device and %@'s have no emulator in common for this console. Updating both apps may help.".localized, session?.hostName ?? "the host".localized))
+            return
+        }
+        if wanted.build == nil, Self.needsBuild.contains(system) {
+            decline("their app is newer than the host's",
+                    message: "The host's app is older. Update it to play this console together.".localized)
+            return
+        }
         guard let library else {
             decline("they don't have the game", message: String(format: "To join, add your own copy of %@ to your library.".localized, wanted.title))
             return
@@ -234,12 +274,12 @@ final class PCNetplay {
         gameToOpen = found.game.id
     }
 
-    private func decline(_ why: String, message: String) {
+    private func decline(_ why: String, can: [String]? = nil, message: String) {
         let old = session
         session = nil
         stopStatus()
         stage = .ended(message)
-        Task.detached { await old?.decline(why) }
+        Task.detached { await old?.decline(why, can: can) }
     }
 
     // MARK: The game

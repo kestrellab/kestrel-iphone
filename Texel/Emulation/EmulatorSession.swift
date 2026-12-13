@@ -237,7 +237,8 @@ private let inputStateCallback: RetroInputState = { port, requested, index, id i
     // Device 1 is the standard joypad.
     guard device == RetroDevice.joypad else { return 0 }
     if id == RetroDevice.joypadMask { return Int16(truncatingIfNeeded: input.current) }
-    return id < 16 && input.current & (1 << id) != 0 ? 1 : 0
+    // 16 to 27: the shared keypad (GameInput.sharedKeypadSystems).
+    return id < 32 && input.current & (1 << id) != 0 ? 1 : 0
 }
 
 /// Runs one game in a libretro core: owns the emulation thread, frame output, audio, input and saves.

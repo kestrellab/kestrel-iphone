@@ -15,9 +15,13 @@ struct PCNetplayGame: Equatable {
     var size: Int64
     var core: String
     var options: [String: String]
+    /// Everything about the core that has to match (kestrel-android docs/online-cores.md, section 1):
+    /// `<core>@<revision's first 8>+<patch set>:<cpu>`. nil from a host older than welcome version 2.
+    var build: String?
 
     var json: [String: Any] {
         var value: [String: Any] = ["title": title, "system": system, "size": NSNumber(value: size), "core": core, "options": options]
+        if let build { value["build"] = build }
         value["sha256"] = sha256.map { $0 as Any } ?? NSNull()
         value["contentKey"] = contentKey.map { $0 as Any } ?? NSNull()
         return value
@@ -48,6 +52,7 @@ struct PCNetplayGame: Equatable {
         }
         self.init(title: text("title") ?? "", system: text("system") ?? "", sha256: text("sha256"), contentKey: text("contentKey"),
                   size: (object["size"] as? NSNumber)?.int64Value ?? 0, core: text("core") ?? "", options: options)
+        build = text("build")
     }
 }
 
@@ -250,6 +255,8 @@ final class PCNetplaySession: @unchecked Sendable {
     private var current = [Int32](repeating: 0, count: maxPlayers)
     private var currentAxes = [Int16](repeating: 0, count: maxPlayers * 4)
     private var names = [String?](repeating: nil, count: maxPlayers)
+    /// The host's name, once its welcome has come.
+    var hostName: String? { lock.withLock { names[0] } }
 
     // Syncing: the host wants its state taken; a joiner has a state to load; fingerprints to compare.
     private var wantState = false, syncing = false
@@ -416,9 +423,15 @@ final class PCNetplaySession: @unchecked Sendable {
         if first { gameAttached.signal() }
     }
 
-    /// The joiner can't play the host's game (not in its library, another core): tells the host why, and stops.
-    func decline(_ why: String) async {
-        if let host = lock.withLock({ hostLobbyID }) { await lobby.signal(to: host, ["kind": "no", "why": why]) }
+    /// The joiner can't play the host's game (not in its library, another core): tells the host why, and stops. With
+    /// `can`, it lacks the host's build and lists its own for that console (section 1: code "core").
+    func decline(_ why: String, can: [String]? = nil) async {
+        var message: [String: Any] = ["kind": "no", "why": why]
+        if let can {
+            message["code"] = "core"
+            message["can"] = can
+        }
+        if let host = lock.withLock({ hostLobbyID }) { await lobby.signal(to: host, message) }
         dispose()
     }
 
@@ -525,8 +538,8 @@ final class PCNetplaySession: @unchecked Sendable {
         if !lock.withLock({ attachedOnce }), gameAttached.wait(timeout: .now() + 30) == .success { gameAttached.signal() }
         let welcome: [String: Any]? = lock.withLock {
             guard !closed, attachedOnce, let game, peers[slot]?.lobbyID == lobbyID else { return nil }
-            return ["kind": "welcome", "slot": slot, "token": NSNumber(value: token), "game": game.json, "candidates": candidateList(),
-                    "host": self.name]
+            return ["kind": "welcome", "v": 2, "slot": slot, "token": NSNumber(value: token), "game": game.json,
+                    "candidates": candidateList(), "host": self.name]
         }
         guard let welcome else { return }
         Task { await self.lobby.signal(to: lobbyID, welcome) }
@@ -556,7 +569,9 @@ final class PCNetplaySession: @unchecked Sendable {
                 gameKnown.finish(.failure(PCNetplayError("The host's game couldn't be read".localized)))
             }
         case "full" where !isHost:
-            gameKnown.finish(.failure(PCNetplayError("That room is full".localized)))
+            // A host can say why: no emulator in common for this console, for one.
+            let why = (data["why"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "That room is full".localized
+            gameKnown.finish(.failure(PCNetplayError(why)))
         case "hello" where isHost:
             if let peer = peers.compactMap({ $0 }).first(where: { $0.lobbyID == from }) {
                 peer.candidates = Self.parseCandidates(data["candidates"])
@@ -566,7 +581,12 @@ final class PCNetplaySession: @unchecked Sendable {
         case "no" where isHost:
             if let peer = peers.compactMap({ $0 }).first(where: { $0.lobbyID == from }) {
                 peers[peer.slot] = nil
-                notice(String(format: "%@ can't join: %@".localized, peer.name, data["why"] as? String ?? ""))
+                if data["code"] as? String == "core" {
+                    // This phone has one build per console, so it can't change to theirs.
+                    notice(String(format: "%@'s device and yours have no emulator in common for this console.".localized, peer.name))
+                } else {
+                    notice(String(format: "%@ can't join: %@".localized, peer.name, data["why"] as? String ?? ""))
+                }
             }
         default:
             break
@@ -951,7 +971,8 @@ final class PCNetplaySession: @unchecked Sendable {
         // This phone's buttons for `delay` frames from now (once per frame).
         if nextLocal <= frame + delay {
             let input = host.pcNetplayLocalInput()
-            let pressed = Int32(bitPattern: input.buttons & 0xFFFF)
+            // Buttons 0-15 and the shared keypad, 16-27 (kestrel-android docs/online-cores.md, section 3).
+            let pressed = Int32(bitPattern: input.buttons & 0x0FFF_FFFF)
             while nextLocal <= frame + delay {
                 let i = index(localSlot, nextLocal % Self.ring)
                 frameOf[i] = nextLocal

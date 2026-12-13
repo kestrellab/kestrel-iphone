@@ -33,8 +33,13 @@ final class GameInput {
     /// #), in `JaguarKeypad.labels` order: 1 to 9, *, 0, #.
     private static let keypadKeyCodes: [UInt32] = [49, 50, 51, 52, 53, 54, 55, 56, 57, 45, 48, 61]
 
-    /// 1 while the keypad key the core asks for (a libretro keyboard key code) is down.
+    /// The consoles whose keypad is joypad buttons 16 to 27 rather than the keyboard.
+    static let sharedKeypadSystems: Set<GameSystem> = [.colecoVision, .intellivision, .atari5200]
+
+    /// 1 while the keypad key the core asks for (a libretro keyboard key code) is down. The Jaguar only: the keypad
+    /// cores also read player 1's number row, which a room doesn't send, so for them the keyboard stays silent.
     func keypadKey(_ code: UInt32) -> Int16 {
+        if Self.sharedKeypadSystems.contains(system) { return 0 }
         let bits = keypadBits
         guard bits != 0, let index = Self.keypadKeyCodes.firstIndex(of: code) else { return 0 }
         return bits & (UInt16(1) << UInt16(index)) != 0 ? 1 : 0
@@ -147,6 +152,10 @@ final class GameInput {
         }
         if gunHeld || gunShotFrames > 0 || gunReloadFrames > 0 || gunTrigger || gunReload { pollGun() }
         if system == .snes { bits = Self.withoutOpposingDirections(bits) }
+        // ColecoVision, Intellivision and Atari 5200: the on-screen keypad is buttons 16 to 27, which their cores read as
+        // keypad keys 1-9, *, 0, # (Tools/patches: *-kestrel-keypad, the same on Android and Windows), so it also
+        // reaches the other players in a room.
+        if Self.sharedKeypadSystems.contains(system) { bits |= UInt32(keypadBits & 0x0FFF) << 16 }
         current = bits
     }
 

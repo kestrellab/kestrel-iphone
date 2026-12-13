@@ -707,7 +707,15 @@ int main(int argc, char **argv) {
                         free(state);
                         void *memory = p_retro_get_memory_data ? p_retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM) : NULL;
                         size_t memorySize = p_retro_get_memory_size ? p_retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) : 0;
-                        if (memory && memorySize) sha1Hex(memory, memorySize, memoryHash);
+                        if (memory && memorySize) {
+                            sha1Hex(memory, memorySize, memoryHash);
+                            if (dumpDir) {
+                                char path[1024];
+                                snprintf(path, sizeof path, "%s/%05u.ram", dumpDir, f + 1);
+                                FILE *d = fopen(path, "wb");
+                                if (d) { fwrite(memory, 1, memorySize, d); fclose(d); }
+                            }
+                        }
                         fprintf(r, "%u %s %s\n", f + 1, stateHash, memoryHash);
                     }
                     if (error[0]) fprintf(r, "error: %s\n", error);

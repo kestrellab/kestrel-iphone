@@ -523,6 +523,7 @@ final class CloudSync {
                                                             self.fraction = fraction
                                                             self.reportBackground()
                                                         },
+                                                        notice: { self.problem = $0 },
                                                         installed: { id in
                                                             // A game the player asked for syncs its saves from here on.
                                                             guard self.chooseGames else { return }
@@ -552,7 +553,7 @@ final class CloudSync {
                 lastResult = Self.describe(result.counts)
                 SyncLog.write("sync done: " + (lastResult ?? "") + (result.warning.map { "; warnings: " + $0 } ?? ""))
                 try persist()
-                if let warning = result.warning { problem = warning }
+                problem = result.warning
             } catch {
                 let step = status.localized
                 if Task.isCancelled {
@@ -574,6 +575,7 @@ final class CloudSync {
                                                 forget: Set<UUID>, forgot: @MainActor (UUID) -> Void, root: URL, device: String,
                                                 restore: Bool, choice: SyncChoice?,
                                                 progress: @escaping @MainActor (String?, Double?) -> Void,
+                                                notice: @escaping @MainActor (String) -> Void,
                                                 installed: @MainActor (UUID) -> Void,
                                                 status: @MainActor (String) -> Void) async throws
         -> (conflicts: [SyncConflict], warning: String?, cloudOnly: [CloudGame], cloudHere: [CloudGame], cloudFiles: [CloudFile], older: [String], offersLate: Bool, savesChanged: Bool, devices: [SyncDevice], counts: (sent: Int, sentBytes: Int64, received: Int, receivedBytes: Int64)) {
@@ -592,6 +594,7 @@ final class CloudSync {
         let engine = SyncEngine(storage: logged, disk: disk, writer: connection.id, deviceName: device)
         engine.progress.report = progress
         engine.files = files
+        engine.notice = notice
         let conflicts = try await engine.run(store: store, games: games, skip: skip, allowDownload: allow,
                                              restoreRemoved: restore, choice: choice, installed: installed, status: status)
         let warning = ([(storage as? ICloudSyncStorage)?.warning].compactMap { $0 } + engine.warnings).joined(separator: "\n")

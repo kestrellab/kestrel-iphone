@@ -106,6 +106,12 @@ final class LoggedSyncStorage: SyncStorage {
 
     var atOnce: Int { inner.atOnce }
 
+    func freeSpace() async -> Int64? {
+        let free = await inner.freeSpace()
+        if let free { SyncLog.write("free space: \(free) bytes") }
+        return free
+    }
+
     func remove(_ object: CloudObject) async throws {
         try await logged("delete \(object.name)") { try await inner.remove(object) }
     }

@@ -23,6 +23,11 @@ final class SyncEngine {
     private(set) var devices: [SyncDevice] = []
     /// Problems that didn't stop the sync (a BIOS, pack or manual file that couldn't be sent), for the player.
     private(set) var warnings: [String] = []
+    /// Told before anything is sent when the games here look like more than fits, so the player can act on it.
+    var notice: (@MainActor (String) -> Void)?
+    /// What still fits in the storage (nil: not known), and the games that don't.
+    private var space: Int64?
+    private var noRoom = Set<String>()
     /// Games and bytes sent or fetched in this pass, for the progress shown while syncing.
     let progress = SyncProgress()
     /// Blob paths by the SHA-256 their name carries (format 2 `… [hash].ext`, or format 1 `rom-<hash>` …).
@@ -85,6 +90,20 @@ final class SyncEngine {
     }
 
     private func missing(_ blob: SyncBlob) -> Bool { locate(blob) == nil }
+
+    /// Whether a game's files still fit, counting them as sent if so. A little is kept for saves and lists.
+    private func fits(_ files: [String: SyncBlob], as game: SyncedGame, key: String, taken: Set<String>) -> Bool {
+        guard let space else { return true }
+        if noRoom.contains(key) { return false }
+        var counted = Set<String>(), need: Int64 = 0
+        for (file, blob) in files where missing(blob) && !taken.contains(blob.hash) && counted.insert(blob.hash).inserted {
+            let parts = SyncParts(name: gameNaming(game)(file, blob), blob: blob)
+            for i in 0..<parts.count where objects[parts.name(i)] == nil { need += parts.length(i) }
+        }
+        guard need <= max(0, space - (200 << 20)) else { noRoom.insert(key); return false }
+        self.space = space - need
+        return true
+    }
 
     /// Names a new file: `key` is the file's key in its game or slot.
     private typealias Naming = (_ key: String, _ blob: SyncBlob) -> String
@@ -831,6 +850,16 @@ final class SyncEngine {
         let toCheck = games.filter { !$0.isDemo && !skip.contains($0.id) }.count
         var checked = 0, moving = 0, early: Int64 = 0
         var taken = Set<String>(), last = ""
+        space = await storage.freeSpace()
+        if let space, !holding, let notice {
+            // An estimate, before the games are read: all of them, less what is already stored.
+            let total = games.filter { !$0.isDemo && !skip.contains($0.id) }.reduce(Int64(0)) { $0 + $1.sizeBytes }
+            let size = total - objects.values.reduce(Int64(0)) { $0 + ($1.size ?? 0) }
+            if size > space {
+                await notice(String(format: "Your games won't all fit in your Google Drive: %@ left to send, %@ free. The smallest go first, and saves always sync. To fit the rest, free up space or add storage.".localized,
+                                    ByteCountFormatter.string(fromByteCount: size, countStyle: .file), ByteCountFormatter.string(fromByteCount: space, countStyle: .file)))
+            }
+        }
         func report() async {
             await status(String(format: "Uploading %@ · %@ sent · checked %lld of %lld games".localized, last,
                                 ByteCountFormatter.string(fromByteCount: early, countStyle: .file), checked, toCheck))
@@ -865,6 +894,7 @@ final class SyncEngine {
             // only offered stays (below), and the pass over every game below finishes whatever is left.
             let offered = holding && library[entry.key] == nil && !isWanted(entry.key) && !sentGames.contains(game.id)
             guard storage.atOnce > 1, !offered, files.blobs.values.contains(where: { missing($0) && !taken.contains($0.hash) }) else { continue }
+            guard fits(files.blobs, as: entry, key: entry.key, taken: taken) else { continue }
             if holding { try await lookAgain() }
             for piece in try await pieces(files.blobs, urls: files.urls, naming: gameNaming(entry), taken: &taken) {
                 if moving >= storage.atOnce, let (object, bytes) = try await group.next() {
@@ -894,14 +924,26 @@ final class SyncEngine {
                 if scan.files.blobs.values.contains(where: { missing($0) }) { offeredGames[scan.entry.key] = scan.entry }
             }
         }
-        let sending = scans.filter { offeredGames[$0.entry.key] == nil && $0.files.blobs.values.contains(where: { missing($0) }) }
+        // What didn't fit is offered instead: the other devices see it, and the next sync tries again.
+        for scan in scans where offeredGames[scan.entry.key] == nil && scan.files.blobs.values.contains(where: { missing($0) })
+            && !fits(scan.files.blobs, as: scan.entry, key: scan.entry.key, taken: []) && library[scan.entry.key] == nil {
+            offeredGames[scan.entry.key] = scan.entry
+        }
+        if !noRoom.isEmpty {
+            let left = scans.filter { noRoom.contains($0.entry.key) }
+            let size = left.reduce(Int64(0)) { $0 + $1.files.blobs.values.filter { missing($0) }.reduce(0) { $0 + $1.size } }
+            let names = left.prefix(3).map(\.entry.title).joined(separator: ", ")
+            warn(String(format: "Your Google Drive is too full for %lld more games (%@): %@. Their saves are synced. Free up space or add storage, then sync again.".localized,
+                        left.count, ByteCountFormatter.string(fromByteCount: size, countStyle: .file), names + (left.count > 3 ? "…" : "")))
+        }
+        let sending = scans.filter { !noRoom.contains($0.entry.key) && offeredGames[$0.entry.key] == nil && $0.files.blobs.values.contains(where: { missing($0) }) }
         progress.begin("Uploading %@", games: sending.count,
                        bytes: sending.reduce(0) { $0 + $1.files.blobs.values.filter { missing($0) }.reduce(0) { $0 + $1.size } })
         for (game, entry, files) in scans {
             let key = entry.key
             let offered = offeredGames[key] != nil
             if !offered {
-                if files.blobs.values.contains(where: { missing($0) }) {
+                if !noRoom.contains(key), files.blobs.values.contains(where: { missing($0) }) {
                     await progress.next(entry.title)
                     if holding { try await lookAgain() }
                     try await upload(files.blobs, urls: files.urls, naming: gameNaming(entry))
@@ -919,7 +961,8 @@ final class SyncEngine {
             ids[key] = game.id
             disk.journal.installed[key] = game.id
             // The saves of a game no other device has stay here with it until one asks for the game.
-            if !offered || elsewhere.contains(key) { local[key] = try disk.slots(for: game.id) }
+            // Those of a game that didn't fit go without it.
+            if !offered || elsewhere.contains(key) || noRoom.contains(key) { local[key] = try disk.slots(for: game.id) }
         }
         await progress.end()
         try disk.saveJournal()

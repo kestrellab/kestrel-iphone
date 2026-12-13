@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Drive's private appDataFolder and a Dropbox App Folder both expose a flat collection to Texel.
 /// ROMs travel from disk or in bounded chunks, including disc images larger than 4 GB.
@@ -6,7 +7,7 @@ final class AccountSyncStorage: SyncStorage {
     private let connection: SyncConnection
     private let session: URLSession
     private let refreshToken: (UUID) throws -> String
-    private var access: (token: String, expires: Date)?
+    private let access = Access()
     private var google: Bool { connection.service == .google }
     private let drive = "https://www.googleapis.com/drive/v3/files"
     private let rpc = "https://api.dropboxapi.com/2/files/"
@@ -16,25 +17,58 @@ final class AccountSyncStorage: SyncStorage {
         self.connection = connection
         self.session = session
         self.refreshToken = refreshToken
+        // A session of its own for each upload under way: one session would send them all through one connection, which
+        // Google gives no more speed than a single upload.
+        let sessions = connection.service == .google ? (0..<Self.lanes).map { _ in URLSession(configuration: .ephemeral) } : []
+        all = sessions
+        idle = OSAllocatedUnfairLock(uncheckedState: sessions)
+    }
+
+    deinit { all.forEach { $0.finishTasksAndInvalidate() } }
+
+    private static let lanes = 3
+    private let all: [URLSession]
+    private let idle: OSAllocatedUnfairLock<[URLSession]>
+
+    /// Dropbox's uploads stay one at a time: it refuses writes that overlap.
+    var atOnce: Int { google ? Self.lanes : 1 }
+
+    /// The access token, asked for once however many uploads need it at the same moment.
+    private actor Access {
+        private var saved: (token: String, expires: Date)?
+        private var running: Task<CloudToken, Error>?
+
+        func token(_ fetch: @escaping @Sendable () async throws -> CloudToken) async throws -> String {
+            if let saved, saved.expires > Date() { return saved.token }
+            if let running { return try await running.value.access_token }
+            let task = Task { try await fetch() }
+            running = task
+            defer { running = nil }
+            let token = try await task.value
+            saved = (token.access_token, Date().addingTimeInterval(TimeInterval((token.expires_in ?? 3600) - 60)))
+            return token.access_token
+        }
+
+        func forget() { saved = nil }
     }
 
     private func authorized(_ url: URL, method: String = "GET") async throws -> URLRequest {
-        if access == nil || access!.expires <= Date() {
-            let token = try await CloudToken.request(connection.service, fields: [
+        let connection = self.connection, session = self.session, refreshToken = self.refreshToken
+        let token = try await access.token {
+            try await CloudToken.request(connection.service, fields: [
                 "grant_type": "refresh_token", "refresh_token": try refreshToken(connection.id)
             ], session: session)
-            access = (token.access_token, Date().addingTimeInterval(TimeInterval((token.expires_in ?? 3600) - 60)))
         }
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.setValue("Bearer " + access!.token, forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         return request
     }
 
-    private func checked(_ response: URLResponse, allowing: Set<Int> = []) throws -> HTTPURLResponse {
+    private func checked(_ response: URLResponse, allowing: Set<Int> = []) async throws -> HTTPURLResponse {
         guard let http = response as? HTTPURLResponse else { throw SyncProblem("The cloud service returned an unreadable response.") }
         guard (200..<300).contains(http.statusCode) || allowing.contains(http.statusCode) else {
-            if http.statusCode == 401 { access = nil }
+            if http.statusCode == 401 { await access.forget() }
             throw SyncProblem(String(format: "%@ returned HTTP %lld. Check the account and available storage, then sync again.".localized, connection.service.title, http.statusCode))
         }
         return http
@@ -45,16 +79,16 @@ final class AccountSyncStorage: SyncStorage {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await session.data(for: request)
-        _ = try checked(response)
+        _ = try await checked(response)
         return data
     }
 
-    private struct DriveFile: Decodable { var id: String; var name: String; var version: String? }
+    private struct DriveFile: Decodable { var id: String; var name: String; var version: String?; var size: String? }
     private struct DropboxFile: Decodable { var name: String; var rev: String? }
     // Both collections are flat: a sync path's "/" is stored as "∕" (U+2215) and read back as "/" (SyncLayout).
     private static func stored(_ name: String) -> String { name.replacingOccurrences(of: "/", with: "\u{2215}") }
     private static func path(_ stored: String) -> String { stored.replacingOccurrences(of: "\u{2215}", with: "/") }
-    private func object(_ file: DriveFile) -> CloudObject { CloudObject(name: Self.path(file.name), id: file.id, revision: file.version) }
+    private func object(_ file: DriveFile) -> CloudObject { CloudObject(name: Self.path(file.name), id: file.id, revision: file.version, size: file.size.flatMap(Int64.init)) }
     private func object(_ file: DropboxFile) -> CloudObject { CloudObject(name: Self.path(file.name), id: "/" + file.name, revision: file.rev) }
 
     func list() async throws -> [CloudObject] {
@@ -66,11 +100,11 @@ final class AccountSyncStorage: SyncStorage {
                 struct Page: Decodable { var files: [DriveFile]; var nextPageToken: String? }
                 var url = URLComponents(string: drive)!
                 var fields = ["spaces": "appDataFolder", "q": "trashed = false", "pageSize": "1000",
-                              "fields": "nextPageToken,files(id,name,version)"]
+                              "fields": "nextPageToken,files(id,name,version,size)"]
                 fields["pageToken"] = cursor
                 url.queryItems = fields.map(URLQueryItem.init)
                 let (data, response) = try await session.data(for: authorized(url.url!))
-                _ = try checked(response)
+                _ = try await checked(response)
                 let page = try JSONDecoder().decode(Page.self, from: data)
                 result.append(contentsOf: page.files.map(object))
                 cursor = page.nextPageToken
@@ -103,25 +137,104 @@ final class AccountSyncStorage: SyncStorage {
             request = try await dropboxRequest("download", ["path": object.id])
         }
         let (temp, response) = try await session.download(for: request)
-        _ = try checked(response)
+        _ = try await checked(response)
         try FileManager.default.moveItem(at: temp, to: destination)
     }
 
-    func upload(_ file: URL, name: String, replacing previous: CloudObject?) async throws -> CloudObject {
-        guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize else { throw SyncProblem("Cannot determine the upload size.") }
-        if google {
+    // MARK: Google Drive uploads
+
+    /// An answer worth another try. `refused`: nothing was done, so it can always be sent again.
+    private struct Busy: Error {
+        let refused: Bool
+        let after: Double?
+        let problem: SyncProblem
+    }
+
+    private func driveChecked(_ data: Data, _ response: URLResponse) async throws -> HTTPURLResponse {
+        guard let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) else { return try await checked(response) }
+        struct Answer: Decodable {
+            struct Failure: Decodable {
+                struct Detail: Decodable { var reason: String? }
+                var errors: [Detail]?
+            }
+            var error: Failure
+        }
+        let reasons = Set((try? JSONDecoder().decode(Answer.self, from: data))?.error.errors?.compactMap(\.reason) ?? [])
+        if reasons.contains("storageQuotaExceeded") {
+            throw SyncProblem("Your Google Drive is full. Free up space or add storage, then sync again.")
+        }
+        let problem = SyncProblem(String(format: "%@ returned HTTP %lld. Check the account and available storage, then sync again.".localized, connection.service.title, http.statusCode))
+        let after = http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
+        switch http.statusCode {
+        case 401:
+            await access.forget()
+            throw Busy(refused: true, after: nil, problem: problem)
+        case 403 where !reasons.isDisjoint(with: ["rateLimitExceeded", "userRateLimitExceeded"]), 429:
+            throw Busy(refused: true, after: after, problem: problem)
+        case 500, 502, 503, 504:
+            throw Busy(refused: false, after: after, problem: problem)
+        default:
+            throw problem
+        }
+    }
+
+    /// Tries again, waiting longer each time, when Google asks to slow down or the connection drops for a moment.
+    /// `repeatable`: sending the same file twice does no harm, so it also goes again when it isn't known to have failed.
+    private func patiently<T>(_ name: String, repeatable: Bool, _ body: () async throws -> T) async throws -> T {
+        var wait = 1.0, left = 5
+        while true {
+            let reason: Error, asked: Double?
+            do { return try await body() } catch let busy as Busy {
+                guard left > 0, busy.refused || repeatable else { throw busy.problem }
+                reason = busy.problem
+                asked = busy.after
+            } catch let error as URLError {
+                let passing: Set<URLError.Code> = [.networkConnectionLost, .timedOut, .notConnectedToInternet, .cannotConnectToHost,
+                                                   .cannotFindHost, .dnsLookupFailed]
+                guard left > 0, repeatable, passing.contains(error.code) else { throw error }
+                reason = error
+                asked = nil
+            }
+            let pause = max(wait, min(asked ?? 0, 60)) + Double.random(in: 0...0.5)
+            SyncLog.write("put \(name): again in \(Int(pause.rounded())) s: \(SyncLog.describe(reason))")
+            try await Task.sleep(for: .seconds(pause))
+            wait *= 2
+            left -= 1
+        }
+    }
+
+    private func uploadToDrive(_ file: URL, size: Int, name: String, replacing previous: CloudObject?, repeatable: Bool) async throws -> CloudObject {
+        let lane = idle.withLockUnchecked { $0.popLast() }
+        defer { if let lane { idle.withLockUnchecked { $0.append(lane) } } }
+        let session = lane ?? self.session
+        return try await patiently(name, repeatable: repeatable) {
             var url = URL(string: "https://www.googleapis.com/upload/drive/v3/files")!
             if let previous { url.appendPathComponent(previous.id) }
-            url.append(queryItems: [.init(name: "uploadType", value: "resumable"), .init(name: "fields", value: "id,name,version")])
+            // A small file goes in one request with its name. A large one opens an upload first, then sends its bytes.
+            let small = size <= 4 << 20
+            url.append(queryItems: [.init(name: "uploadType", value: small ? "multipart" : "resumable"), .init(name: "fields", value: "id,name,version")])
+            var metadata: [String: Any] = ["name": Self.stored(name)]
+            if previous == nil { metadata["parents"] = ["appDataFolder"] }
+            let described = try JSONSerialization.data(withJSONObject: metadata)
             var request = try await authorized(url, method: previous == nil ? "POST" : "PATCH")
+            if small {
+                let boundary = "kestrel-" + UUID().uuidString
+                var body = Data("--\(boundary)\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".utf8)
+                body.append(described)
+                body.append(Data("\r\n--\(boundary)\r\nContent-Type: application/octet-stream\r\n\r\n".utf8))
+                body.append(try Data(contentsOf: file))
+                body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+                request.setValue("multipart/related; boundary=" + boundary, forHTTPHeaderField: "Content-Type")
+                let (data, finished) = try await session.upload(for: request, from: body)
+                _ = try await driveChecked(data, finished)
+                return object(try JSONDecoder().decode(DriveFile.self, from: data))
+            }
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("application/octet-stream", forHTTPHeaderField: "X-Upload-Content-Type")
             request.setValue(String(size), forHTTPHeaderField: "X-Upload-Content-Length")
-            var metadata: [String: Any] = ["name": Self.stored(name)]
-            if previous == nil { metadata["parents"] = ["appDataFolder"] }
-            request.httpBody = try JSONSerialization.data(withJSONObject: metadata)
-            let (_, response) = try await session.data(for: request)
-            guard let location = try checked(response).value(forHTTPHeaderField: "Location"), let target = URL(string: location),
+            request.httpBody = described
+            let (answer, response) = try await session.data(for: request)
+            guard let location = try await driveChecked(answer, response).value(forHTTPHeaderField: "Location"), let target = URL(string: location),
                   target.scheme == "https", target.host?.hasSuffix(".googleapis.com") == true else {
                 throw SyncProblem("Google Drive could not start the upload.")
             }
@@ -129,9 +242,34 @@ final class AccountSyncStorage: SyncStorage {
             put.httpMethod = "PUT"
             put.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             let (data, finished) = try await session.upload(for: put, fromFile: file)
-            _ = try checked(finished)
+            _ = try await driveChecked(data, finished)
             return object(try JSONDecoder().decode(DriveFile.self, from: data))
         }
+    }
+
+    /// A game's or save's file: its name carries its contents' hash, so a second copy of it is harmless.
+    func upload(_ file: URL, name: String, hash: String) async throws -> CloudObject {
+        guard google, let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
+            return try await upload(file, name: name, replacing: nil)
+        }
+        return try await uploadToDrive(file, size: size, name: name, replacing: nil, repeatable: true)
+    }
+
+    func freeSpace() async -> Int64? {
+        struct About: Decodable {
+            struct Quota: Decodable { var limit: String?; var usage: String? }
+            var storageQuota: Quota
+        }
+        guard google, let url = URL(string: "https://www.googleapis.com/drive/v3/about?fields=storageQuota(limit,usage)"),
+              let request = try? await authorized(url), let (data, response) = try? await session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200, let about = try? JSONDecoder().decode(About.self, from: data),
+              let limit = about.storageQuota.limit.flatMap(Int64.init), let usage = about.storageQuota.usage.flatMap(Int64.init) else { return nil }
+        return max(0, limit - usage)
+    }
+
+    func upload(_ file: URL, name: String, replacing previous: CloudObject?) async throws -> CloudObject {
+        guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize else { throw SyncProblem("Cannot determine the upload size.") }
+        if google { return try await uploadToDrive(file, size: size, name: name, replacing: previous, repeatable: previous != nil) }
 
         let mode: Any = previous?.revision.map { [".tag": "update", "update": $0] as Any } ?? ("add" as Any)
         let commit: [String: Any] = ["path": "/" + Self.stored(name), "mode": mode, "autorename": false, "mute": true]
@@ -140,7 +278,7 @@ final class AccountSyncStorage: SyncStorage {
             var request = try await dropboxRequest("upload", commit)
             request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             let (data, response) = try await session.upload(for: request, fromFile: file)
-            _ = try checked(response)
+            _ = try await checked(response)
             return object(try JSONDecoder().decode(DropboxFile.self, from: data))
         }
 
@@ -161,7 +299,7 @@ final class AccountSyncStorage: SyncStorage {
             var request = try await dropboxRequest("upload_session/" + endpoint, args)
             request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             let (data, response) = try await session.upload(for: request, from: bytes)
-            _ = try checked(response)
+            _ = try await checked(response)
             if last { return object(try JSONDecoder().decode(DropboxFile.self, from: data)) }
             if sessionID == nil {
                 struct Started: Decodable { let session_id: String }
@@ -176,7 +314,7 @@ final class AccountSyncStorage: SyncStorage {
         if google {
             let request = try await authorized(URL(string: drive)!.appendingPathComponent(object.id), method: "DELETE")
             let (_, response) = try await session.data(for: request)
-            _ = try checked(response, allowing: [404])
+            _ = try await checked(response, allowing: [404])
         } else {
             _ = try await dropboxJSON("delete_v2", ["path": object.id])
         }

@@ -88,7 +88,11 @@ struct CloudSyncView: View {
                         ShareLink(item: SyncLog.url) { Label("Send sync log", systemImage: "doc.text") }
                     }
                 } footer: {
-                    Text("Automatic sync runs when you open Kestrel Lab, import a game, or finish playing.")
+                    if connection.service == .google {
+                        Text("Automatic sync runs when you open Kestrel Lab, import a game, or finish playing. Keep the app open during a long upload. Your files are in Kestrel Lab's own hidden folder in Google Drive: they use your storage but don't show among your Drive files.")
+                    } else {
+                        Text("Automatic sync runs when you open Kestrel Lab, import a game, or finish playing.")
+                    }
                 }
                 Section {
                     Toggle("Choose what syncs", isOn: Binding(get: { sync.chooseGames }, set: { sync.setChooseGames($0) }))

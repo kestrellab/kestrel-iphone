@@ -4,6 +4,8 @@ struct CloudObject {
     var name: String
     var id: String
     var revision: String?
+    /// Its size, where the storage lists it.
+    var size: Int64? = nil
 }
 
 protocol SyncStorage {
@@ -18,6 +20,8 @@ protocol SyncStorage {
     func upload(_ file: URL, name: String, hash: String) async throws -> CloudObject
     /// How many uploads may run side by side. More than one: every function here may be called from several tasks.
     var atOnce: Int { get }
+    /// How many bytes still fit, where the storage says. Nil: unknown, or no limit.
+    func freeSpace() async -> Int64?
     /// Gives back the space of files the storage keeps on this device as well as online. They stay online.
     func freeLocalCopies(of objects: [CloudObject]) async
 }
@@ -26,6 +30,7 @@ extension SyncStorage {
     func move(_ object: CloudObject, to name: String) async throws -> CloudObject? { nil }
     func upload(_ file: URL, name: String, hash: String) async throws -> CloudObject { try await upload(file, name: name, replacing: nil) }
     var atOnce: Int { 1 }
+    func freeSpace() async -> Int64? { nil }
     func freeLocalCopies(of objects: [CloudObject]) async {}
 }
 

@@ -73,6 +73,7 @@ extension WhatsNew {
     ]
 
     private static let saveItems: [Item] = [
+        Item("Google Drive uploads run three at a time, and Cloud Sync warns you when your games won't fit.", isNew: true),
         Item("A save you import or restore while a sync is running is never replaced by an older one.", isNew: true),
         Item("Cloud Sync through iCloud is automatic for new installs; folder users can switch in one tap.", isNew: true),
         Item("Get all missing manuals at once from ScreenScraper.", isNew: true),

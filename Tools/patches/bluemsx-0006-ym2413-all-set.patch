@@ -1,0 +1,28 @@
+diff --git a/Src/SoundChips/OpenMsxYM2413_2.cpp b/Src/SoundChips/OpenMsxYM2413_2.cpp
+index 7807365..74dbadf 100644
+--- a/Src/SoundChips/OpenMsxYM2413_2.cpp
++++ b/Src/SoundChips/OpenMsxYM2413_2.cpp
+@@ -333,6 +333,9 @@ void OpenYM2413_2::Slot::reset(bool type_)
+ 	dphase = 0;
+ 	output[0] = 0;
+ 	output[1] = 0;
++	output[2] = 0; // Kestrel Lab: the state saves all five, so none is left unset
++	output[3] = 0;
++	output[4] = 0;
+ 	feedback = 0;
+ 	eg_mode = FINISH;
+ 	eg_phase = EG_DP_WIDTH;
+diff --git a/Src/SoundChips/YM2413.cpp b/Src/SoundChips/YM2413.cpp
+index b384c60..eac92db 100644
+--- a/Src/SoundChips/YM2413.cpp
++++ b/Src/SoundChips/YM2413.cpp
+@@ -54,6 +54,9 @@ struct YM_2413 {
+              ym2413 = new OpenYM2413_2("ym2413", 100, 0);
+         }
+         memset(defaultBuffer, 0, sizeof(defaultBuffer));
++        // Kestrel Lab: zeroed here too, since GCC may drop the zeroing in operator new (lifetime DSE).
++        memset(registers, 0, sizeof(registers));
++        memset(buffer, 0, sizeof(buffer));
+     }
+ 
+     ~YM_2413() {

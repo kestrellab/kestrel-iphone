@@ -170,6 +170,10 @@ struct SyncFileChoice {
     /// What the player sent on purpose: games by ID, system files as in `send`.
     var sentGames: Set<UUID> = []
     var sentFiles: Set<String> = []
+    /// With "BIOS and system files" on, every system file the other devices put in the folder comes here by itself (the
+    /// owner's rule: they travel with every sync), except those the player took back, until picked again.
+    var getsAll = false
+    var declined: Set<String> = []
 }
 
 /// A system file on this device, for choosing what is sent.

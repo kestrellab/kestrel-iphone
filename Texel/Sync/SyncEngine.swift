@@ -617,7 +617,8 @@ final class SyncEngine {
                     kept[path] = earlier?.bios[path]
                 }
             }
-            if kind == .bios, holding {
+            // System files aren't held back as offers: they go with every sync (the owner's rule).
+            if kind == .bios, holding, !(self.files?.getsAll ?? false) {
                 for (path, blob) in files.blobs where missing(blob) && !isWanted(path, blob) && !isSent(path) {
                     files.blobs[path] = nil
                     offeredFiles[path] = blob
@@ -676,7 +677,11 @@ final class SyncEngine {
                 for (path, blob) in catalog.extras?[kind] ?? [:] where have[path] == nil && wanted[path] == nil { wanted[path] = blob }
             }
             if kind == .bios, let get = files?.get {
-                var chosen = wanted.filter { get.contains(SyncExtraKind.group($0.key)) }
+                let getsAll = files?.getsAll ?? false, declined = files?.declined ?? []
+                var chosen = wanted.filter {
+                    let group = SyncExtraKind.group($0.key)
+                    return get.contains(group) || (getsAll && !declined.contains(group))
+                }
                 var left = room
                 for catalog in catalogs.values.sorted(by: { $0.writer.uuidString < $1.writer.uuidString }) where catalog.writer != writer {
                     let sent = sentHere(catalog.extras?.bios ?? [:], by: catalog.writer)

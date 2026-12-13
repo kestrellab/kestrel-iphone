@@ -46,6 +46,8 @@ final class CloudSync {
     /// System files to get from the other devices, and the ones sent from here (nil: the player hasn't chosen yet, so all
     /// of them when BIOS sync is on).
     private(set) var chosenFiles: Set<String> = []
+    /// System files the player took back: they don't come by themselves until picked again.
+    @ObservationIgnored private var declinedFiles: Set<String> = []
     private(set) var sentFiles: Set<String>?
     /// Sent on purpose: the other devices add these by themselves. Games by ID, system files as in `sentFiles`.
     private(set) var pushedGames: Set<UUID> = []
@@ -105,6 +107,7 @@ final class CloudSync {
         var pushedGames: Set<UUID>?
         var pushedFiles: Set<String>?
         var forgetting: Set<UUID>?
+        var declinedFiles: Set<String>?
     }
 
     private static var settingsURL: URL {
@@ -136,6 +139,7 @@ final class CloudSync {
             pushedGames = saved.pushedGames ?? []
             pushedFiles = saved.pushedFiles ?? []
             forgetting = saved.forgetting ?? []
+            declinedFiles = saved.declinedFiles ?? []
             lastResult = saved.lastResult
         } catch { problem = error.localizedDescription }
     }
@@ -149,7 +153,8 @@ final class CloudSync {
         let settings = Settings(connection: connection, automatic: automatic, lastSync: lastSync, chooseGames: chooseGames, waitsToStart: waitsToStart,
                                 chosenGames: chosenGames, chosenCloud: chosenCloud, cloudGames: cloudGames,
                                 lastResult: lastResult, devices: devices, cloudHere: cloudHere, cloudFiles: cloudFiles,
-                                chosenFiles: chosenFiles, sentFiles: sentFiles, pushedGames: pushedGames, pushedFiles: pushedFiles, forgetting: forgetting)
+                                chosenFiles: chosenFiles, sentFiles: sentFiles, pushedGames: pushedGames, pushedFiles: pushedFiles, forgetting: forgetting,
+                                declinedFiles: declinedFiles)
         try JSONEncoder().encode(settings).write(to: Self.settingsURL, options: .atomic)
     }
 
@@ -473,6 +478,11 @@ final class CloudSync {
             return
         }
         marks.subtract(offers.map(\.id))
+        let files = Set(offers.filter(\.isFile).map(\.key))
+        if !files.isSubset(of: declinedFiles) {
+            declinedFiles.formUnion(files)
+            try? persist()
+        }
         let asked = offers.filter { isAsked($0) }
         guard !asked.isEmpty else { return }
         chosenFiles.subtract(asked.filter(\.isFile).map(\.key))
@@ -486,6 +496,7 @@ final class CloudSync {
         marks = []
         guard !marked.isEmpty else { return }
         chosenFiles.formUnion(marked.filter(\.isFile).map(\.key))
+        declinedFiles.subtract(marked.filter(\.isFile).map(\.key))
         chosenCloud.formUnion(marked.filter { !$0.isFile }.map(\.key))
         try? persist()
         // A sync already going was started without these: another follows it.
@@ -549,7 +560,8 @@ final class CloudSync {
         let allow: Set<String>? = chooseGames ? chosenCloud : nil
         let leaving = forgetting
         let files = chooseGames ? SyncFileChoice(send: sentFiles ?? (SyncExtraKind.bios.isOn ? nil : []), get: chosenFiles,
-                                                  sentGames: pushedGames, sentFiles: pushedFiles) : nil
+                                                  sentGames: pushedGames, sentFiles: pushedFiles,
+                                                  getsAll: SyncExtraKind.bios.isOn, declined: declinedFiles) : nil
         // A long transfer keeps going: the screen stays on while syncing, and iOS gives a little time if the app is
         // put away. Pieces already sent are skipped next time, so an interrupted sync carries on where it stopped.
         let wasIdleDisabled = UIApplication.shared.isIdleTimerDisabled

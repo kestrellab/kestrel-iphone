@@ -1,0 +1,14 @@
+diff --git a/libretro.c b/libretro.c
+index 2a4f40c..0d094cf 100644
+--- a/libretro.c
++++ b/libretro.c
+@@ -1044,7 +1044,8 @@ static void check_variables(bool can_change_machine_type)
+ 
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+    {
+-      if (!strcmp(var.value, "disabled"))
++      /* Kestrel Lab: the option's listed default, "None", isn't one of its values: it means no cartridge too */
++      if (!strcmp(var.value, "disabled") || !strcmp(var.value, "None"))
+          has_additional_cart = false;
+       else
+       {

@@ -27,10 +27,10 @@ jobs:
           xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
           sudo xcode-select -s "$xcode"
       - name: Build the cores
-        run: bash Tools/netplay-test/build_cores.sh build/cores stella gearcoleco freeintv a5200 bluemsx
-      - name: Add the app's own Neo Geo and Sega CD cores
+        run: bash Tools/netplay-test/build_cores.sh build/cores stella gearcoleco freeintv a5200
+      - name: Add the app's own Neo Geo, Sega CD and MSX cores
         run: |
-          for core in geolith clownmdemu; do
+          for core in geolith clownmdemu bluemsx; do
             cp "Cores/${core}_libretro.xcframework/ios-arm64-simulator/${core}_libretro.framework/${core}_libretro" "build/cores/${core}_libretro.dylib"
             find "Cores/${core}_libretro.xcframework/ios-arm64-simulator" -name SOURCE -exec cat {} + | head -1 > "build/cores/${core}.revision"
           done

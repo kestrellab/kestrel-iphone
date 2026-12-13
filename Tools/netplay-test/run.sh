@@ -14,8 +14,9 @@ run() {  # name, core, program, system folder with its BIOS (or empty)
     local sys save
     sys=$(mktemp -d) save=$(mktemp -d)
     [[ -n $bios ]] && cp "$here/content/$bios" "$sys/"
-    local flags=()
-    [[ $mode == plain ]] && flags=(--no-halfway)
+    mkdir -p "$out/dump/$name-$mode"
+    local flags=(--dump "$out/dump/$name-$mode")
+    [[ $mode == plain ]] && flags+=(--no-halfway)
     xcrun simctl spawn "$udid" "$PWD/$runner" --core "$cores/${core}_libretro.dylib" --content "$here/content/$program" \
       --kinp "$here/content/recording.kinp" --result "$out/$name-$mode.txt" --system-dir "$sys" --save-dir "$save" \
       -o kestrel_seed=1 --timeout 600 ${flags[@]+"${flags[@]}"} > "$out/$name-$mode.log" 2>&1

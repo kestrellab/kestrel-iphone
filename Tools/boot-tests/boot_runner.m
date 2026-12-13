@@ -512,7 +512,7 @@ static void sha1Hex(const void *data, size_t length, char out[41]) {
 static void usage(void) {
     fprintf(stderr, "usage: boot_runner --core <binary> --content <file> [--frames N] [--state-frames N] [--fullpath]\n"
                     "       [--init-first] [-o key=value]... [--png out.png] [--start-at N] [--timeout S] [--system-dir D] [--save-dir D]\n"
-                    "       [--kinp recording.kinp --result out.txt [--no-halfway]]\n");
+                    "       [--kinp recording.kinp --result out.txt [--no-halfway] [--dump folder]]\n");
     exit(2);
 }
 
@@ -522,7 +522,7 @@ int main(int argc, char **argv) {
         const char *corePath = NULL, *content = NULL, *png = NULL, *sys = NULL, *save = NULL;
         int frames = 300, stateFrames = 60, timeout = 0;
         bool fullPath = false, initFirst = false, halfway = true;
-        const char *kinpPath = NULL, *resultPath = NULL;
+        const char *kinpPath = NULL, *resultPath = NULL, *dumpDir = NULL;
         for (int i = 1; i < argc; i++) {
             const char *a = argv[i];
             const char *next = i + 1 < argc ? argv[i + 1] : NULL;
@@ -541,6 +541,7 @@ int main(int argc, char **argv) {
             else if (!strcmp(a, "--kinp") && next) { kinpPath = next; i++; }
             else if (!strcmp(a, "--result") && next) { resultPath = next; i++; }
             else if (!strcmp(a, "--no-halfway")) halfway = false;
+            else if (!strcmp(a, "--dump") && next) { dumpDir = next; i++; }
             else if (!strcmp(a, "--init-first")) initFirst = true;
             else usage();
         }
@@ -684,7 +685,15 @@ int main(int argc, char **argv) {
                         char stateHash[41] = "-", memoryHash[41] = "-";
                         size_t size = p_retro_serialize_size();
                         void *state = size ? calloc(1, size) : NULL;
-                        if (state && p_retro_serialize(state, size)) sha1Hex(state, size, stateHash);
+                        if (state && p_retro_serialize(state, size)) {
+                            sha1Hex(state, size, stateHash);
+                            if (dumpDir) {  // the whole state at each check, to find the first differing bytes
+                                char path[1024];
+                                snprintf(path, sizeof path, "%s/%05u.state", dumpDir, f + 1);
+                                FILE *d = fopen(path, "wb");
+                                if (d) { fwrite(state, 1, size, d); fclose(d); }
+                            }
+                        }
                         free(state);
                         void *memory = p_retro_get_memory_data ? p_retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM) : NULL;
                         size_t memorySize = p_retro_get_memory_size ? p_retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) : 0;

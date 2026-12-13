@@ -16,7 +16,7 @@ extension CrashReport {
     }
 
     /// The report without the MetricKit diagnostic, which always goes as its own attachment.
-    private var textWithoutDiagnostic: String {
+    var textWithoutDiagnostic: String {
         var copy = self
         copy.crashDiagnostic = nil
         return copy.text
@@ -129,7 +129,6 @@ struct CrashReportConsentNote: View {
 /// Offered once after Texel closed during a game: send the report, or dismiss it (it stays in Settings).
 struct CrashReportOfferCard: View {
     @Environment(LibraryStore.self) private var library
-    @State private var sending: CrashReport?
 
     var body: some View {
         Group {
@@ -141,7 +140,6 @@ struct CrashReportOfferCard: View {
             }
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.86), value: CrashReporter.shared.offer?.id)
-        .crashReportMail($sending)
         #if DEBUG
         // Test hooks: `-showCrashReports` opens Settings' list of reports, `-showCrashReport` the newest one.
         .sheet(isPresented: $debugScreen) { Group {
@@ -165,6 +163,13 @@ struct CrashReportOfferCard: View {
     #if DEBUG
     @State private var debugScreen = false
     #endif
+
+    /// Send report: hands the report to `ProblemReportCenter`, which RootView presents as the report form, then closes
+    /// the card. The request can't live in the card: its sheet would close with it in the same tap.
+    @MainActor static func send(_ report: CrashReport) {
+        ProblemReportCenter.shared.open(.crash(report))
+        CrashReporter.shared.dismissOffer(report.id)
+    }
 
     private func card(_ report: CrashReport) -> some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -196,10 +201,7 @@ struct CrashReportOfferCard: View {
                 .foregroundStyle(Theme.wafer.opacity(0.82))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
-                Button {
-                    sending = report
-                    CrashReporter.shared.dismissOffer(report.id)
-                } label: {
+                Button { Self.send(report) } label: {
                     Label("Send report", systemImage: "envelope")
                         .font(Theme.display(15, weight: .semibold))
                         .foregroundStyle(.white)

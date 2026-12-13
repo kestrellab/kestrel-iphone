@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "sections": [
+    {
+      "id": "start",
+      "title": "Getting started",
+      "articles": [
+        {
+          "id": "add-games",
+          "title": "How do I add games?",
+          "keywords": ["add games", "import", "files app", "zip", "7z", "rar", "folder", "google drive", "library"],
+          "body": "Kestrel Lab doesn't come with any games. It plays files you made yourself from cartridges and discs you own.\n\n- Tap + on the home screen, then Add games, BIOS & manuals.\n- Pick Choose files, Choose a folder or Google Drive. Archives such as ZIP, 7z and RAR are unpacked for you.\n- You can also copy games into Files › Kestrel Lab › Import and open Add games.\n\nKestrel Lab works out the console for each file and lets you check it before the game joins your library. Settings › Library › Adding games lists the file types every console takes."
+        },
+        {
+          "id": "system-files",
+          "title": "A game asks for a BIOS, keys or firmware",
+          "keywords": ["bios", "keys", "firmware", "system files", "ps2 bios", "needs bios"],
+          "body": "A few consoles need files that come from your own console. Settings › Data › System files shows which ones each console can use and whether they are installed.\n\nAdd them there, or drop them into Add games together with your games: Kestrel Lab sends BIOS files to System files on its own.\n\nKestrel Lab never includes or downloads these files. Use your own."
+        },
+        {
+          "id": "own-files-only",
+          "title": "Can you send me games, a BIOS, keys or firmware?",
+          "keywords": ["download games", "roms", "where to get", "send bios", "send keys", "firmware download"],
+          "body": "No. Kestrel Lab doesn't include, download or share games or system files, and the developer can't send them either. Use the files from your own consoles, cartridges and discs."
+        },
+        {
+          "id": "supported-devices",
+          "title": "Which iPhones and iPads can run Kestrel Lab?",
+          "keywords": ["requirements", "ios 18", "ipad", "iphone", "which devices", "compatible", "older device"],
+          "body": "Kestrel Lab needs iOS 18 or later. Older consoles run well on most devices. The heaviest ones, such as PlayStation 2 and Wii U, want a recent iPhone or iPad with plenty of memory."
+        }
+      ]
+    },
+    {
+      "id": "trouble",
+      "title": "When something goes wrong",
+      "articles": [
+        {
+          "id": "game-runs-slowly",
+          "title": "A game runs slowly",
+          "keywords": ["slow", "lag", "fps", "frame rate", "stutter", "performance", "speed", "profile"],
+          "body": "The newest consoles Kestrel Lab plays ask the most of your device. Things that help:\n\n- Settings › Playing › Performance profile: pick Performance. Each game can also have its own profile in its settings.\n- Settings › Display › Show the frame rate while playing tells you how fast the game really runs.\n- A warm device slows itself down. Let it cool before you carry on.\n- Close other apps before you play."
+        },
+        {
+          "id": "closes-without-error",
+          "title": "Kestrel Lab closes during a game with no message",
+          "keywords": ["memory", "out of memory", "ram", "closes", "no error", "quits", "older iphone", "hot", "crash"],
+          "body": "When a device runs out of memory, iOS closes the app without a message. This happens most with heavy consoles on devices that have less memory.\n\n- Close other apps before you play.\n- Try Settings › Playing › Performance profile › Performance.\n- Let a hot device cool down.\n\nThe next time you open Kestrel Lab, a card on the home screen offers to send a report about it. Sending it helps find the cause."
+        },
+        {
+          "id": "icloud-file",
+          "title": "A game file won't open and looks far too small",
+          "keywords": ["icloud", "not downloaded", "file too small", "bytes", "empty file", "files app", "cloud"],
+          "body": "A game that is only a few hundred bytes, or only a few KB, is usually still in iCloud Drive and hasn't been downloaded to the device.\n\nIn the Files app, tap the file (or its cloud icon) and wait for it to finish downloading, then add it to Kestrel Lab again."
+        },
+        {
+          "id": "game-crashed",
+          "title": "A game crashed or doesn't look right",
+          "keywords": ["crash", "crashed", "freeze", "black screen", "glitch", "bug", "send report", "crash reports"],
+          "body": "When a game stops with an error, its error card has a Send report button. When Kestrel Lab closed during a game, a card on the home screen offers the report the next time you open the app.\n\nEvery report is also kept in Settings › About › Crash reports, so you can send it later.\n\nFor anything else, such as wrong graphics or sound, use Settings › About › Report a problem and say which game and console, and what you saw."
+        }
+      ]
+    },
+    {
+      "id": "consoles",
+      "title": "Consoles",
+      "articles": [
+        {
+          "id": "n3ds",
+          "title": "3DS: playing games and fixing start-up messages",
+          "keywords": ["3ds", ".cia", "cia", "3dsx", "cci", "cxi", "aes_keys.txt", "seeddb", "encrypted", "update", "dlc", "virtual console"],
+          "body": "Kestrel Lab opens 3DS games as .3ds, .cci, .cxi, .cia and .3dsx files.\n\n- Encrypted games need the keys from your own 3DS (aes_keys.txt, and seeddb.bin for newer games) in Settings › System files. Add the game again afterwards: Kestrel Lab decrypts it on the device as it's added. A copy decrypted on your console works as well.\n- Updates and DLC (.cia) are added the same way as a game. Add the game itself first.\n- A message about the header, or about a damaged or incomplete file, means the copy is broken. Copy it again from your console.\n- Game Boy Advance titles packaged for the 3DS can't run in the 3DS emulator. Play the Game Boy Advance game itself instead.\n- \"Couldn't read this game's file\" or \"couldn't be prepared for playing\": delete the game from your library and add it again.\n- A message about the graphics, or about needing a New 3DS: quit and reopen Kestrel Lab, then try again.\n- A message with an error number: add the game again. If it still doesn't start, use Send report on the message."
+        },
+        {
+          "id": "vita",
+          "title": "PlayStation Vita: playing games",
+          "keywords": ["vita", "vpk", "eboot.bin", "sce_sys", "sce_pfs", "pkg", "license", "rif", "work.bin", "zrif", "encrypted"],
+          "body": "Import a Vita game from your own Vita as a .vpk, a .zip or .7z archive, or a complete game folder. Keep eboot.bin, sce_sys and all of the game's other files together.\n\n- A protected game folder (one with an sce_pfs folder) needs its license and your Vita keys file in Settings › System files. Add the license from the game's page under Vita options › Add Vita License. Kestrel Lab decrypts the game the first time you press Play.\n- A store package (.pkg) can't be opened directly. It has to be installed on a Vita first.\n\nSettings › Data › PlayStation Vita has more about the Vita's system files."
+        },
+        {
+          "id": "wiiu",
+          "title": "Wii U: game formats and start-up messages",
+          "keywords": ["wii u", "wua", "wud", "wux", "rpx", "title.tmd", "title.tik", "keys.txt", "game folder", "update", "dlc"],
+          "body": "Kestrel Lab plays Wii U games as:\n\n- A .wua file. It needs no keys.\n- An installed game folder with code, content and meta inside. Import the whole folder.\n- A .wud or .wux disc image, which needs the disc keys file (keys.txt) from your own Wii U in Settings › System files.\n- A homebrew .rpx.\n\nIf a game doesn't start, the message says why:\n\n- \"This is an update or DLC, not a game\": add the base game first.\n- \"This game's files are incomplete\" or \"couldn't open this game's files\": copy the whole game again, then add it again.\n- \"Its ticket or key is missing\": an installed folder needs its title.tik and title.tmd files; a disc image needs keys.txt.\n- \"Missing its meta files\": the folder lacks meta/meta.xml, code/app.xml or code/cos.xml. Copy the whole game folder again.\n- \"This game's files couldn't be read\": they may be incomplete or still in iCloud. Copy the whole game to the device again, then add it again.\n- \"This game's update couldn't be read\" or \"extra content couldn't be read\": add that update or extra content again.\n- \"There isn't enough free memory\": close other apps, quit and reopen Kestrel Lab, then try again.\n- \"The graphics couldn't start\": quit and reopen Kestrel Lab, then try again."
+        }
+      ]
+    },
+    {
+      "id": "saves",
+      "title": "Saves",
+      "articles": [
+        {
+          "id": "saves-location",
+          "title": "Where are my saves, and how do I keep them safe?",
+          "keywords": ["saves", "save files", "where", "files app", "backup", "cloud sync", "lost saves"],
+          "body": "Saves stay on your device, in the Kestrel Lab folder you can see in the Files app.\n\n- Settings › Data › Cloud Sync keeps them in step across your devices.\n- Settings › Data › Backup makes one ZIP file with the saves of every game. Backups are in Files › Kestrel Lab › Save Backups."
+        },
+        {
+          "id": "import-saves",
+          "title": "Can I bring saves from my console or another emulator?",
+          "keywords": ["import saves", "export saves", "transfer", "other emulator", "checkpoint", "jksm", "sav", "srm"],
+          "body": "Yes.\n\n- For one game: open its page, tap Save files, then Import from Files. Export to Files makes a copy the other way.\n- For many at once: Settings › Data › Import saves looks through what you choose and matches each save to a game in your library.\n- For a 3DS game, import the folder of save files that Checkpoint or JKSM makes on a 3DS.\n\nSaves that would be replaced are copied to Save Backups first."
+        }
+      ]
+    },
+    {
+      "id": "feedback",
+      "title": "Reports and feedback",
+      "articles": [
+        {
+          "id": "report-problem",
+          "title": "How do I report a problem?",
+          "keywords": ["report a problem", "bug report", "support", "error message", "email", "log"],
+          "body": "Open Settings › About › Report a problem. Pick the console, name the game, paste the exact error message if there was one, and say what happened.\n\nYou can attach Kestrel Lab's recent log, which shows what the emulator was doing. It never holds your keys, BIOS, game files or account details.\n\nSending opens an email to the developer with your answers and your device details. Nothing is sent until you press Send in Mail."
+        },
+        {
+          "id": "report-game",
+          "title": "How do I say how well a game runs?",
+          "keywords": ["how does it run", "compatibility", "rating", "works", "playable"],
+          "body": "Open the game's page and tap \"How does it run for you?\". Kestrel Lab writes an email with the game, console, your device and the app version filled in, and you add what you saw: speed, sound, graphics or controls. One line is enough."
+        },
+        {
+          "id": "contact",
+          "title": "How do I contact the developer?",
+          "keywords": ["email", "contact", "feedback", "idea", "suggestion", "write"],
+          "body": "Settings › About › Send feedback opens an email for ideas and suggestions. For a game or an error, Report a problem is better: it adds the details needed to look into it.\n\nYou can also write to breaklinedev@gmail.com directly."
+        }
+      ]
+    }
+  ]
+}

@@ -38,6 +38,7 @@ struct RootView: View {
     var body: some View {
         let _ = TexelObjects.shared = texelObjects
         @Bindable var app = app
+        @Bindable var problemReports = ProblemReportCenter.shared
         // One-time alerts wait until What's New or the welcome tour has closed (an alert can't show over a sheet).
         let holdAlerts = showWhatsNew || showOnboarding
 
@@ -105,6 +106,8 @@ struct RootView: View {
             }
         }.texelEnvironment() }
         .sheet(isPresented: $app.showSettings) { Group { SettingsView() }.texelEnvironment() }
+        // The report form the home screen's crash card asks for (`ProblemReportCenter`).
+        .sheet(item: $problemReports.request) { context in Group { ProblemReportSheet(context: context) }.texelEnvironment() }
         .sheet(isPresented: $app.showAddApp) { Group { AddAppSheet() }.texelEnvironment() }
         .sheet(isPresented: $app.showSkins) { Group { NavigationStack { SkinPickerView() } }.texelEnvironment() }
         .sheet(isPresented: $app.showMapping) { Group {

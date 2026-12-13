@@ -98,8 +98,11 @@ struct ContactDeveloperSection: View {
 
     var body: some View {
         Section {
+            NavigationLink { HelpGuideView() } label: { Label("Help", systemImage: "book") }
+                .accessibilityIdentifier("settings.help")
             Button { open(.feedback) } label: { Label("Send feedback", systemImage: "lightbulb") }
-            Button { open(.problem) } label: { Label("Report a problem", systemImage: "ladybug") }
+            NavigationLink { ProblemReportForm() } label: { Label("Report a problem", systemImage: "ladybug") }
+                .accessibilityIdentifier("settings.reportProblem")
             NavigationLink { CrashReportsView() } label: {
                 Label("Crash reports", systemImage: "exclamationmark.bubble")
                     .badge(CrashReporter.shared.reports.count)
@@ -108,7 +111,7 @@ struct ContactDeveloperSection: View {
         } header: {
             Text("Help and feedback")
         } footer: {
-            Text("Opens an email to the developer with your app version and build, iOS version, device model, language and how many games each console has. Problem reports add the Switch error log if there is one. Nothing is sent until you send it.")
+            Text("Help answers common questions. Send feedback and Report a problem open an email to the developer with your app version and build, iOS version, device model, language and how many games each console has; a problem report can also attach the recent log. Nothing is sent until you send it.")
         }
         .sheet(item: $composing) { kind in Group {
             MailComposer(subject: kind.subject, body: DiagnosticReport.body(kind, details: details()),

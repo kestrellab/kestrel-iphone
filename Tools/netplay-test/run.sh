@@ -56,5 +56,7 @@ run neoGeo geolith neoGeo/stir.neo neoGeo/aes.zip "-o geolith_system_type=aes --
 run segaCD clownmdemu segaCD/stir.iso "" --fullpath
 # blueMSX with bluemsx-0001 (no host clock or leftover heap bytes in its states), the clock fixed at 1985-01-01.
 run msx bluemsx msx/stir.rom @bluemsx "-o bluemsx_msxtype=Auto -o bluemsx_rtc_source=fixed~epoch"
+# PlayStation: a PS-X EXE on the interpreter with the core's own BIOS, the room's two forced options. Compared by memory.
+run ps1 pcsx_rearmed ps1/stir.exe "" "-o pcsx_rearmed_drc=disabled -o pcsx_rearmed_bios=HLE --fullpath"
 cp "$cores"/*.revision "$out/" 2>/dev/null || true
 exit $status

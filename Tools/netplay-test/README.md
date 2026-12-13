@@ -15,6 +15,9 @@ Android and Windows mean a console may be coded for online play between them.
   joypad ids 16-27 press keys 1-9, *, 0, # on ports 0 and 1 (written by kestrel-android); `freeintv-0001` and
   `a5200-0001` are the same for those cores. a5200 uses its built-in Altirra OS and keeps no main memory, so compare
   its state lines.
+- Neo Geo and Sega CD use the app's own Geolith (b165a0d) and ClownMDEmu (004044c) simulator slices from `Cores/`.
+  Neo Geo runs with `geolith_system_type=aes` and is compared by memory, because Geolith's state holds a clock set from
+  the time of day.
 - `Tools/boot-tests/boot_runner.m` plays the recording (`--kinp`, `--result`, `--no-halfway`).
 
 ## Content
@@ -33,3 +36,6 @@ the cartridge, not the consoles' own system files.
 | `intellivision/exec.bin` | c029ef177da913d52a6208560f0d6ef673c00ec4 |
 | `intellivision/grom.bin` | 605db3fdbaff4ba13729371ad0c4fbab3889378e |
 | `atari5200/stir.a52` | 5c786c3fd871bbc15fa6de13c6a09c4990368ae4 |
+| `neoGeo/stir.neo` | bf01466cdeacffcd1d838169735e985d279bcccf |
+| `neoGeo/aes.zip` (a stand-in AES BIOS of ours) | b63c7bc86abdd89c6339093d215128cffaedf773 |
+| `segaCD/stir.iso` | 236eb4876c96b6f6f2098d0b274e3edca6f5b481 |

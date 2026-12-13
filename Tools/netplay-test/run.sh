@@ -45,5 +45,9 @@ run intellivision freeintv intellivision/stir.int "intellivision/exec.bin intell
 run atari5200 a5200 atari5200/stir.a52 ""
 # As Android's host: options the app doesn't set read as nothing, so the core keeps its compiled-in defaults.
 run atari5200-given a5200 atari5200/stir.a52 "" --given-options-only
+# The app's own Geolith and ClownMDEmu (the workflow copies their simulator slices). Geolith's state holds its clock, set
+# from the time of day, so compare its memory lines only (lines() does). ClownMDEmu starts the .iso with its own boot ROM.
+run neoGeo geolith neoGeo/stir.neo neoGeo/aes.zip "-o geolith_system_type=aes"
+run segaCD clownmdemu segaCD/stir.iso ""
 cp "$cores"/*.revision "$out/" 2>/dev/null || true
 exit $status

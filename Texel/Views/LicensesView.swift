@@ -66,9 +66,9 @@ struct OpenSourceComponent: Identifiable, Hashable {
     static let texel = OpenSourceComponent(
         id: "texel",
         name: "Texel",
-        role: "iOS frontend and emulation host (Kestrel Lab is a modified build: github.com/kestrellab/kestrel-iphone)",
+        role: "iOS frontend and emulation host, originally at github.com/hernan0078/Texel (now off GitHub). Kestrel Lab is a modified build; its repository keeps Texel's original source, starting with Texel 1.0.4 and 1.0.5 as released",
         license: "GPL-3.0",
-        sourceURL: "https://github.com/hernan0078/Texel",
+        sourceURL: "https://github.com/kestrellab/kestrel-iphone",
         licenseFiles: []
     )
 
@@ -359,7 +359,7 @@ struct OpenSourceComponent: Identifiable, Hashable {
         .init(id: "mgba", name: "mGBA", role: "Game Boy, Game Boy Color & GBA core", license: "MPL-2.0",
               sourceURL: "https://github.com/mgba-emu/mgba", frameworkName: "mgba_libretro"),
         .init(id: "vita", name: "Kestrel Lab Vita Core", role: "PlayStation Vita core", license: "GPL-2.0 / Apache-2.0 / MIT",
-              sourceURL: "https://github.com/hernan0078/Texel", frameworkName: "texel_vita_libretro",
+              sourceURL: "https://github.com/kestrellab/kestrel-iphone", frameworkName: "texel_vita_libretro",
               licenseFiles: ["LICENSE-Vion", "LICENSE-SPIRV-Cross", "LICENSE-glslang", "LICENSE-Boost", "LICENSE-fmt", "LICENSE-spdlog", "LICENSE-printf"]),
     ]
 

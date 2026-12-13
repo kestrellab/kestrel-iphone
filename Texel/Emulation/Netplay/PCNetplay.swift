@@ -64,14 +64,16 @@ final class PCNetplay {
     /// (cores/build-core.sh, build-core-more.sh), and which the PC plays online (EmulatorSession.SupportsNetplay). A
     /// save state from one loads on the other and both run the same frames. The Atari 2600, ColecoVision, Intellivision and
     /// Atari 5200 were checked to run the same frames on all three apps (Tools/netplay-test). Left out: the PlayStation
-    /// and DS (the PC runs their recompilers, the phone their interpreters), MSX (a computer: keyboards aren't sent) and
-    /// Pokémon mini (its BIOS may differ).
+    /// and DS (the PC runs their recompilers, the phone their interpreters) and Pokémon mini (its BIOS may differ). MSX
+    /// plays with joypads only (rooms carry no keyboard), on blueMSX with patches bluemsx-0001 to 0004, which make its
+    /// states the same on every device (also checked with Tools/netplay-test).
     static let crossPlayCores: [GameSystem: LibretroCore.Kind] = [
         .nes: .mesen, .snes: .mesens, .genesis: .clownmdemu,
         .gb: .mgba, .gbc: .mgba, .gba: .mgba,
         .sg1000: .gearsystem, .masterSystem: .gearsystem, .gameGear: .gearsystem,
         .pcEngine: .pceFast, .ngp: .ngp, .wonderSwan: .wswan, .lynx: .handy, .virtualBoy: .vb, .atari7800: .prosystem,
         .atari2600: .stella, .colecoVision: .gearcoleco, .intellivision: .freeintv, .atari5200: .a5200,
+        .msx: .blueMSX,
     ]
 
     /// Each room core's build (kestrel-android docs/online-cores.md, section 1), the same text on Android and Windows:
@@ -93,10 +95,11 @@ final class PCNetplay {
         .gearcoleco: "gearcoleco_libretro@cc4bea36+k1:interp",
         .freeintv: "freeintv_libretro@23fdc033+k1:interp",
         .a5200: "a5200_libretro@40c6f2f1+k1:interp",
+        .blueMSX: "bluemsx_libretro@75de53a3+k1:interp",
     ]
 
     /// Consoles first played online in welcome version 2: a host that names no build is an older app, with other cores.
-    private static let needsBuild: Set<GameSystem> = [.atari2600, .colecoVision, .intellivision, .atari5200]
+    private static let needsBuild: Set<GameSystem> = [.atari2600, .colecoVision, .intellivision, .atari5200, .msx]
 
     static func supports(_ game: Game, file: URL?) -> Bool {
         guard !game.isDemo, let wanted = crossPlayCores[game.system], !isDisc(game, file: file) else { return false }

@@ -559,7 +559,7 @@ final class CloudSync {
         let skip = chooseGames ? Set(games.map(\.id)).subtracting(chosenGames) : []
         let allow: Set<String>? = chooseGames ? chosenCloud : nil
         let leaving = forgetting
-        let files = chooseGames ? SyncFileChoice(send: sentFiles ?? (SyncExtraKind.bios.isOn ? nil : []), get: chosenFiles,
+        let files = chooseGames ? SyncFileChoice(send: SyncExtraKind.bios.isOn ? nil : (sentFiles ?? []), get: chosenFiles,
                                                   sentGames: pushedGames, sentFiles: pushedFiles,
                                                   getsAll: SyncExtraKind.bios.isOn, declined: declinedFiles) : nil
         // A long transfer keeps going: the screen stays on while syncing, and iOS gives a little time if the app is

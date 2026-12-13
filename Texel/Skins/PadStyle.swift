@@ -82,25 +82,25 @@ struct PadStyle: Identifiable, Equatable {
     // Kestrel palettes: four colourways offered on every console, moulded as its own controller (`themed`, which
     // holds the colours actually drawn). Free for everyone.
     static let ember = PadStyle(
-        id: "ember", name: "Ember", isPro: false,
+        id: "ember", name: "Ember",
         shell: [Color(hex: 0xD9482B), Color(hex: 0x7A1A12)],
         dpad: Color(hex: 0x2A0E0B), face: Color(hex: 0xFFC46B), faceText: Color(hex: 0x4A1406),
         key: Color(hex: 0x2A0E0B), keyText: .white, label: Color(hex: 0xFFE9D6), stick: Color(hex: 0x2A0E0B))
 
     static let glacier = PadStyle(
-        id: "glacier", name: "Glacier", isPro: false,
+        id: "glacier", name: "Glacier",
         shell: [Color(hex: 0xDCEFFA), Color(hex: 0x9CC6E4)],
         dpad: Color(hex: 0x2D4A63), face: Color(hex: 0x2D4A63), faceText: Color(hex: 0xDCEFFA),
         key: Color(hex: 0x3A5A75), keyText: .white, label: Color(hex: 0x1E3448), stick: Color(hex: 0x2D4A63))
 
     static let plum = PadStyle(
-        id: "plum", name: "Plum", isPro: false,
+        id: "plum", name: "Plum",
         shell: [Color(hex: 0x7B2D6B), Color(hex: 0x3A0F35)],
         dpad: Color(hex: 0x24081F), face: Color(hex: 0xF2A7D8), faceText: Color(hex: 0x4A1240),
         key: Color(hex: 0x24081F), keyText: .white, label: Color(hex: 0xF7DDF0), stick: Color(hex: 0x24081F))
 
     static let moss = PadStyle(
-        id: "moss", name: "Moss", isPro: false,
+        id: "moss", name: "Moss",
         shell: [Color(hex: 0x6E7B3A), Color(hex: 0x3B4420)],
         dpad: Color(hex: 0x1E2310), face: Color(hex: 0xE3D9A6), faceText: Color(hex: 0x3B4420),
         key: Color(hex: 0x1E2310), keyText: .white, label: Color(hex: 0xF0ECD2), stick: Color(hex: 0x262C15))
@@ -622,9 +622,13 @@ struct PadStyle: Identifiable, Equatable {
             }
             // The plain themed pads stay on the systems that offered them before.
             let keepsLegacy: Set<GameSystem> = [.nes, .snes, .gamecube, .psp, .nds, .n3ds, .wiiu]
-            return [original] + variants + solid + crystal.map { finish($0, clear: true) }
-                + (keepsLegacy.contains(system) ? legacy.map { themed($0, on: original, system: system) } : [])
-                + palettes.map { themed($0, on: original, system: system) }
+            var all: [PadStyle] = [original]
+            all += variants
+            all += solid
+            all += crystal.map { finish($0, clear: true) }
+            if keepsLegacy.contains(system) { all += legacy.map { themed($0, on: original, system: system) } }
+            all += palettes.map { themed($0, on: original, system: system) }
+            return all
         }
     }
 }

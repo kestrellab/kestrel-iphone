@@ -79,6 +79,35 @@ struct PadStyle: Identifiable, Equatable {
         dpad: Color(hex: 0x0E5F68), face: Color(hex: 0x17A5A8), faceText: .white,
         key: Color(hex: 0x0E5F68), keyText: .white, label: .white, stick: Color(hex: 0x0E5F68))
 
+    // Kestrel palettes: four colourways offered on every console, moulded as its own controller (`themed`, which
+    // holds the colours actually drawn). Free for everyone.
+    static let ember = PadStyle(
+        id: "ember", name: "Ember", isPro: false,
+        shell: [Color(hex: 0xD9482B), Color(hex: 0x7A1A12)],
+        dpad: Color(hex: 0x2A0E0B), face: Color(hex: 0xFFC46B), faceText: Color(hex: 0x4A1406),
+        key: Color(hex: 0x2A0E0B), keyText: .white, label: Color(hex: 0xFFE9D6), stick: Color(hex: 0x2A0E0B))
+
+    static let glacier = PadStyle(
+        id: "glacier", name: "Glacier", isPro: false,
+        shell: [Color(hex: 0xDCEFFA), Color(hex: 0x9CC6E4)],
+        dpad: Color(hex: 0x2D4A63), face: Color(hex: 0x2D4A63), faceText: Color(hex: 0xDCEFFA),
+        key: Color(hex: 0x3A5A75), keyText: .white, label: Color(hex: 0x1E3448), stick: Color(hex: 0x2D4A63))
+
+    static let plum = PadStyle(
+        id: "plum", name: "Plum", isPro: false,
+        shell: [Color(hex: 0x7B2D6B), Color(hex: 0x3A0F35)],
+        dpad: Color(hex: 0x24081F), face: Color(hex: 0xF2A7D8), faceText: Color(hex: 0x4A1240),
+        key: Color(hex: 0x24081F), keyText: .white, label: Color(hex: 0xF7DDF0), stick: Color(hex: 0x24081F))
+
+    static let moss = PadStyle(
+        id: "moss", name: "Moss", isPro: false,
+        shell: [Color(hex: 0x6E7B3A), Color(hex: 0x3B4420)],
+        dpad: Color(hex: 0x1E2310), face: Color(hex: 0xE3D9A6), faceText: Color(hex: 0x3B4420),
+        key: Color(hex: 0x1E2310), keyText: .white, label: Color(hex: 0xF0ECD2), stick: Color(hex: 0x262C15))
+
+    /// The Kestrel palettes, offered on every console after its other finishes.
+    static let palettes = [ember, glacier, plum, moss]
+
     /// The skin modelled on a system's own controller: its shell colour, button colours and lettering.
     static func original(for system: GameSystem) -> PadStyle {
         func make(
@@ -456,6 +485,10 @@ struct PadStyle: Identifiable, Equatable {
         case "texel": palette = ([0x1B1C22, 0x060608], 0x2E3038, 0x59D0CA, 0x0D2B2A, 0x2E3038, 0xC9CBD3, 0x2E3038, false)
         case "midnight": palette = ([0x1E2231, 0x07080D], 0x2B3044, 0x5B5BF0, 0xFFFFFF, 0x2B3044, 0xC5C9DC, 0x2B3044, false)
         case "clear": palette = ([0x7A7F8A, 0x2F323A], 0x2E2C34, 0x2E2C34, 0xE6E1EE, 0x2E2C34, 0xEEE8F8, 0x3A3842, true)
+        case "ember": palette = ([0xD9482B, 0x7A1A12], 0x2A0E0B, 0xFFC46B, 0x4A1406, 0x2A0E0B, 0xFFE9D6, 0x2A0E0B, false)
+        case "glacier": palette = ([0xDCEFFA, 0x9CC6E4], 0x2D4A63, 0x2D4A63, 0xDCEFFA, 0x3A5A75, 0x1E3448, 0x2D4A63, false)
+        case "plum": palette = ([0x7B2D6B, 0x3A0F35], 0x24081F, 0xF2A7D8, 0x4A1240, 0x24081F, 0xF7DDF0, 0x24081F, false)
+        case "moss": palette = ([0x6E7B3A, 0x3B4420], 0x1E2310, 0xE3D9A6, 0x3B4420, 0x1E2310, 0xF0ECD2, 0x262C15, false)
         default: palette = ([0xFF8FB6, 0xE2588E], 0x0E5F68, 0x17A5A8, 0xFFFFFF, 0x0E5F68, 0xFFFFFF, 0x0E5F68, false)
         }
         style.shell = palette.shell.map(hex)
@@ -591,6 +624,7 @@ struct PadStyle: Identifiable, Equatable {
             let keepsLegacy: Set<GameSystem> = [.nes, .snes, .gamecube, .psp, .nds, .n3ds, .wiiu]
             return [original] + variants + solid + crystal.map { finish($0, clear: true) }
                 + (keepsLegacy.contains(system) ? legacy.map { themed($0, on: original, system: system) } : [])
+                + palettes.map { themed($0, on: original, system: system) }
         }
     }
 }

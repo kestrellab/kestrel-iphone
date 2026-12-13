@@ -29,6 +29,13 @@ struct SyncConnection: Codable {
     var folderName: String?
     /// Wi-Fi sync: the PC's last address (its name is folderName, for finding it again by Bonjour).
     var host: String?
+    /// Google Drive: the folder is an ordinary one in My Drive. Connections from before that use the app's hidden folder.
+    var visible: Bool?
+    /// Google Drive: the hidden folder this connection moved away from may still hold its copy.
+    var hiddenCopy: Bool?
+
+    static let visibleScope = "https://www.googleapis.com/auth/drive.file"
+    static let hiddenScope = "https://www.googleapis.com/auth/drive.appdata"
 }
 
 private extension Data {
@@ -66,6 +73,7 @@ struct CloudToken: Decodable {
     let access_token: String
     let refresh_token: String?
     let expires_in: Int?
+    let scope: String?
 
     static func request(_ service: SyncService, fields: [String: String], session: URLSession = .shared) async throws -> Self {
         var parts = URLComponents()
@@ -104,7 +112,7 @@ final class CloudSignIn: NSObject, ASWebAuthenticationPresentationContextProvidi
                       "response_type": "code", "code_challenge_method": "S256",
                       "code_challenge": Data(SHA256.hash(data: Data(verifier.utf8))).base64URL]
         if service == .google {
-            fields["scope"] = scope ?? "https://www.googleapis.com/auth/drive.appdata"
+            fields["scope"] = scope ?? SyncConnection.visibleScope
             fields["access_type"] = "offline"
             fields["prompt"] = "consent"
         } else {
@@ -131,8 +139,14 @@ final class CloudSignIn: NSObject, ASWebAuthenticationPresentationContextProvidi
         }
         let token = try await CloudToken.request(service, fields: ["grant_type": "authorization_code", "code": code,
                                                      "code_verifier": verifier, "redirect_uri": service.redirect])
+        // Google lets the player untick what was asked for.
+        if service == .google, let granted = token.scope?.split(separator: " ").map(String.init),
+           !(fields["scope"] ?? "").split(separator: " ").allSatisfy({ granted.contains(String($0)) }) {
+            throw SyncProblem("Kestrel Lab needs the access it asks for. Connect again and tick every box on Google's page.")
+        }
         guard let refresh = token.refresh_token else { throw SyncProblem("Allow offline access so Kestrel Lab can sync between sessions.") }
         var connection = SyncConnection(service: service)
+        if service == .google { connection.visible = true }
         if let id { connection.id = id; SyncCredentials.forget(id) }
         try SyncCredentials.save(refresh, id: connection.id)
         return connection

@@ -1,7 +1,9 @@
 import Foundation
 import os
 
-/// Drive's private appDataFolder and a Dropbox App Folder both expose a flat collection to Texel.
+/// In Google Drive the sync folder is an ordinary one, "Kestrel Lab Sync" in My Drive, with the folders of SyncLayout.
+/// The app only sees the files it made. Drive's hidden appDataFolder (connections from before that) and a Dropbox App
+/// Folder both expose a flat collection.
 /// ROMs travel from disk or in bounded chunks, including disc images larger than 4 GB.
 final class AccountSyncStorage: SyncStorage {
     private let connection: SyncConnection
@@ -9,6 +11,9 @@ final class AccountSyncStorage: SyncStorage {
     private let refreshToken: (UUID) throws -> String
     private let access = Access()
     private var google: Bool { connection.service == .google }
+    private var visible: Bool { google && connection.visible == true }
+    private let folders = Folders()
+    private static let folderType = "application/vnd.google-apps.folder"
     private let drive = "https://www.googleapis.com/drive/v3/files"
     private let rpc = "https://api.dropboxapi.com/2/files/"
     private let content = "https://content.dropboxapi.com/2/files/"
@@ -52,6 +57,77 @@ final class AccountSyncStorage: SyncStorage {
         func forget() { saved = nil }
     }
 
+    /// The Drive folders of the visible sync folder, by path ("" is the sync folder itself). Each is made once, however
+    /// many uploads need it at the same moment.
+    private actor Folders {
+        private var known: [String: String] = [:]
+        private var running: [String: Task<String, Error>] = [:]
+
+        func found(_ folders: [String: String]) { known.merge(folders) { $1 } }
+
+        func id(_ path: String, make: @escaping @Sendable () async throws -> String) async throws -> String {
+            if let id = known[path] { return id }
+            if let task = running[path] { return try await task.value }
+            let task = Task { try await make() }
+            running[path] = task
+            defer { running[path] = nil }
+            let id = try await task.value
+            known[path] = id
+            return id
+        }
+    }
+
+    private func folder(_ path: String) async throws -> String {
+        try await folders.id(path) {
+            if path.isEmpty { return try await self.makeFolder("Kestrel Lab Sync", in: nil) }
+            let (parent, name) = Self.split(path)
+            return try await self.makeFolder(name, in: try await self.folder(parent))
+        }
+    }
+
+    private static func split(_ path: String) -> (folder: String, name: String) {
+        guard let slash = path.lastIndex(of: "/") else { return ("", path) }
+        return (String(path[..<slash]), String(path[path.index(after: slash)...]))
+    }
+
+    /// `parent` nil: the sync folder, in My Drive, marked so it is found again after being renamed or moved.
+    private func makeFolder(_ name: String, in parent: String?) async throws -> String {
+        try await patiently(name, repeatable: true) {
+            var request = try await authorized(URL(string: drive + "?fields=id,name")!, method: "POST")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            var metadata: [String: Any] = ["name": name, "mimeType": Self.folderType]
+            if let parent { metadata["parents"] = [parent] } else { metadata["appProperties"] = ["kestrel": "sync"] }
+            request.httpBody = try JSONSerialization.data(withJSONObject: metadata)
+            let (data, response) = try await session.data(for: request)
+            _ = try await driveChecked(data, response)
+            return try JSONDecoder().decode(DriveFile.self, from: data).id
+        }
+    }
+
+    /// Works out every file's path from its folders. Only what is inside the sync folder counts.
+    private func place(_ files: [DriveFile]) async -> [CloudObject] {
+        let isFolder = { (file: DriveFile) in file.mimeType == Self.folderType }
+        let roots = files.filter { isFolder($0) && $0.appProperties?["kestrel"] == "sync" }.map(\.id).sorted()
+        var paths = Dictionary(uniqueKeysWithValues: roots.map { ($0, "") })
+        var waiting = files.filter { isFolder($0) && paths[$0.id] == nil }
+        while !waiting.isEmpty {
+            let before = waiting.count
+            waiting.removeAll { file in
+                guard let parent = file.parents?.first, let above = paths[parent] else { return false }
+                paths[file.id] = above.isEmpty ? file.name : above + "/" + file.name
+                return true
+            }
+            if waiting.count == before { break }
+        }
+        var ids: [String: String] = [:]
+        for (id, path) in paths.sorted(by: { $0.key < $1.key }) where ids[path] == nil { ids[path] = id }
+        await folders.found(ids)
+        return files.compactMap { file in
+            guard !isFolder(file), let parent = file.parents?.first, let above = paths[parent] else { return nil }
+            return object(file, name: above.isEmpty ? file.name : above + "/" + file.name)
+        }
+    }
+
     private func authorized(_ url: URL, method: String = "GET") async throws -> URLRequest {
         let connection = self.connection, session = self.session, refreshToken = self.refreshToken
         let token = try await access.token {
@@ -83,30 +159,35 @@ final class AccountSyncStorage: SyncStorage {
         return data
     }
 
-    private struct DriveFile: Decodable { var id: String; var name: String; var version: String?; var size: String? }
+    private struct DriveFile: Decodable { var id: String; var name: String; var version: String?; var size: String?
+        var mimeType: String?; var parents: [String]?; var appProperties: [String: String]? }
     private struct DropboxFile: Decodable { var name: String; var rev: String? }
     // Both collections are flat: a sync path's "/" is stored as "∕" (U+2215) and read back as "/" (SyncLayout).
     private static func stored(_ name: String) -> String { name.replacingOccurrences(of: "/", with: "\u{2215}") }
     private static func path(_ stored: String) -> String { stored.replacingOccurrences(of: "\u{2215}", with: "/") }
-    private func object(_ file: DriveFile) -> CloudObject { CloudObject(name: Self.path(file.name), id: file.id, revision: file.version, size: file.size.flatMap(Int64.init)) }
+    private func object(_ file: DriveFile, name: String) -> CloudObject {
+        CloudObject(name: name, id: file.id, revision: file.version, size: file.size.flatMap(Int64.init))
+    }
     private func object(_ file: DropboxFile) -> CloudObject { CloudObject(name: Self.path(file.name), id: "/" + file.name, revision: file.rev) }
 
     func list() async throws -> [CloudObject] {
         var result: [CloudObject] = []
+        var files: [DriveFile] = []
         var cursor: String?
         repeat {
             try Task.checkCancellation()
             if google {
                 struct Page: Decodable { var files: [DriveFile]; var nextPageToken: String? }
                 var url = URLComponents(string: drive)!
-                var fields = ["spaces": "appDataFolder", "q": "trashed = false", "pageSize": "1000",
-                              "fields": "nextPageToken,files(id,name,version,size)"]
+                let placed = visible ? ",mimeType,parents,appProperties" : ""
+                var fields = ["spaces": visible ? "drive" : "appDataFolder", "q": "trashed = false", "pageSize": "1000",
+                              "fields": "nextPageToken,files(id,name,version,size\(placed))"]
                 fields["pageToken"] = cursor
                 url.queryItems = fields.map(URLQueryItem.init)
                 let (data, response) = try await session.data(for: authorized(url.url!))
                 _ = try await checked(response)
                 let page = try JSONDecoder().decode(Page.self, from: data)
-                result.append(contentsOf: page.files.map(object))
+                files.append(contentsOf: page.files)
                 cursor = page.nextPageToken
             } else {
                 struct Page: Decodable { var entries: [DropboxFile]; var has_more: Bool; var cursor: String }
@@ -117,7 +198,8 @@ final class AccountSyncStorage: SyncStorage {
                 cursor = page.has_more ? page.cursor : nil
             }
         } while cursor != nil
-        return result
+        if visible { return await place(files) }
+        return result + files.map { object($0, name: Self.path($0.name)) }
     }
 
     private func dropboxRequest(_ endpoint: String, _ args: [String: Any]) async throws -> URLRequest {
@@ -196,7 +278,7 @@ final class AccountSyncStorage: SyncStorage {
                 asked = nil
             }
             let pause = max(wait, min(asked ?? 0, 60)) + Double.random(in: 0...0.5)
-            SyncLog.write("put \(name): again in \(Int(pause.rounded())) s: \(SyncLog.describe(reason))")
+            SyncLog.write("\(name): again in \(Int(pause.rounded())) s: \(SyncLog.describe(reason))")
             try await Task.sleep(for: .seconds(pause))
             wait *= 2
             left -= 1
@@ -213,8 +295,11 @@ final class AccountSyncStorage: SyncStorage {
             // A small file goes in one request with its name. A large one opens an upload first, then sends its bytes.
             let small = size <= 4 << 20
             url.append(queryItems: [.init(name: "uploadType", value: small ? "multipart" : "resumable"), .init(name: "fields", value: "id,name,version")])
-            var metadata: [String: Any] = ["name": Self.stored(name)]
-            if previous == nil { metadata["parents"] = ["appDataFolder"] }
+            let (path, last) = Self.split(name)
+            var metadata: [String: Any] = ["name": visible ? last : Self.stored(name)]
+            if previous == nil {
+                if visible { metadata["parents"] = [try await folder(path)] } else { metadata["parents"] = ["appDataFolder"] }
+            }
             let described = try JSONSerialization.data(withJSONObject: metadata)
             var request = try await authorized(url, method: previous == nil ? "POST" : "PATCH")
             if small {
@@ -227,7 +312,7 @@ final class AccountSyncStorage: SyncStorage {
                 request.setValue("multipart/related; boundary=" + boundary, forHTTPHeaderField: "Content-Type")
                 let (data, finished) = try await session.upload(for: request, from: body)
                 _ = try await driveChecked(data, finished)
-                return object(try JSONDecoder().decode(DriveFile.self, from: data))
+                return object(try JSONDecoder().decode(DriveFile.self, from: data), name: name)
             }
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("application/octet-stream", forHTTPHeaderField: "X-Upload-Content-Type")
@@ -243,7 +328,7 @@ final class AccountSyncStorage: SyncStorage {
             put.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             let (data, finished) = try await session.upload(for: put, fromFile: file)
             _ = try await driveChecked(data, finished)
-            return object(try JSONDecoder().decode(DriveFile.self, from: data))
+            return object(try JSONDecoder().decode(DriveFile.self, from: data), name: name)
         }
     }
 
@@ -312,9 +397,11 @@ final class AccountSyncStorage: SyncStorage {
 
     func remove(_ object: CloudObject) async throws {
         if google {
-            let request = try await authorized(URL(string: drive)!.appendingPathComponent(object.id), method: "DELETE")
-            let (_, response) = try await session.data(for: request)
-            _ = try await checked(response, allowing: [404])
+            try await patiently(object.name, repeatable: true) {
+                let request = try await authorized(URL(string: drive)!.appendingPathComponent(object.id), method: "DELETE")
+                let (data, response) = try await session.data(for: request)
+                if (response as? HTTPURLResponse)?.statusCode != 404 { _ = try await driveChecked(data, response) }
+            }
         } else {
             _ = try await dropboxJSON("delete_v2", ["path": object.id])
         }

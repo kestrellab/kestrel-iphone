@@ -89,10 +89,15 @@ struct CloudSyncView: View {
                     }
                 } footer: {
                     if connection.service == .google {
-                        Text("Automatic sync runs when you open Kestrel Lab, import a game, or finish playing. Keep the app open during a long upload. Your files are in Kestrel Lab's own hidden folder in Google Drive: they use your storage but don't show among your Drive files.")
+                        Text(connection.visible == true
+                             ? "Automatic sync runs when you open Kestrel Lab, import a game, or finish playing. Keep the app open during a long upload. Your files are in the Kestrel Lab Sync folder in My Drive. Files over 32 MB are stored in pieces there, which Kestrel Lab puts back together."
+                             : "Automatic sync runs when you open Kestrel Lab, import a game, or finish playing. Keep the app open during a long upload. Your files are in Kestrel Lab's own hidden folder in Google Drive: they use your storage but don't show among your Drive files.")
                     } else {
                         Text("Automatic sync runs when you open Kestrel Lab, import a game, or finish playing.")
                     }
+                }
+                if connection.service == .google, connection.visible != true || connection.hiddenCopy == true {
+                    DriveFolderSection(visible: connection.visible == true)
                 }
                 Section {
                     Toggle("Choose what syncs", isOn: Binding(get: { sync.chooseGames }, set: { sync.setChooseGames($0) }))
@@ -270,6 +275,39 @@ struct CloudSyncView: View {
         } message: {
             Text("Sign in to the provider’s iOS app and enable its location in Files. Choose the same folder on each device if the provider allows folder selection. Direct account sign-in requires a configured Kestrel Lab build.")
         }
+    }
+}
+
+/// Google Drive: from the app's hidden folder to one in My Drive, and the hidden copy's removal afterwards.
+private struct DriveFolderSection: View {
+    let visible: Bool
+    @Environment(CloudSync.self) private var sync
+    @State private var confirmVisible = false
+    @State private var confirmDelete = false
+
+    var body: some View {
+        Section {
+            if visible {
+                Button(role: .destructive) { confirmDelete = true } label: { Label("Delete the old hidden copy", systemImage: "trash") }
+                    .confirmationDialog("Delete the old hidden copy?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                        Button("Delete", role: .destructive) { sync.deleteHiddenCopy() }
+                    } message: {
+                        Text("This can't be undone. Games and saves on this device and in the new folder stay. Anything only another device put in the hidden folder is lost.")
+                    }
+            } else {
+                Button { confirmVisible = true } label: { Label("Show the sync folder in Google Drive", systemImage: "folder") }
+                    .confirmationDialog("Show the sync folder in Google Drive?", isPresented: $confirmVisible, titleVisibility: .visible) {
+                        Button("Continue") { Task { await sync.showDriveFolder() } }
+                    } message: {
+                        Text("Google asks you to sign in again: tick every box on its page. Then this device sends its games and saves once more, into the new folder. The hidden copy stays until you delete it, so both use your storage until then.")
+                    }
+                if sync.signingIn { ProgressView("Signing in") }
+            }
+        } footer: {
+            Text(visible ? "The copy in the hidden folder still uses your Google storage. Delete it once every device has switched and synced."
+                         : "Moves sync to a Kestrel Lab Sync folder you can open in Google Drive. Switch each of your devices.")
+        }
+        .disabled(sync.isWorking || sync.signingIn)
     }
 }
 

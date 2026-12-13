@@ -3,7 +3,7 @@ import Foundation
 /// Google Drive as a game source, as on the PC: sign in once, browse My Drive or Shared with me, scan the chosen
 /// folders for games, and download the ones picked into a temporary folder, from which Add games imports them like
 /// any picked file. Read-only access, kept in Keychain on this device. Separate from Cloud Sync's own Google Drive
-/// connection, which only reaches the app's hidden folder.
+/// connection, which only reaches the files the app made.
 enum GoogleDriveGames {
     /// Where the sign-in is kept in Keychain.
     private static let credential = UUID(uuidString: "6B7E0D52-5A43-4C1B-9D0E-6A8E4D5F2C11")!

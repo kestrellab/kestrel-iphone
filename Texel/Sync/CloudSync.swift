@@ -278,6 +278,67 @@ final class CloudSync {
         } catch { problem = error.localizedDescription }
     }
 
+    /// Moves a Google Drive connection from the app's hidden folder to an ordinary one in My Drive. Everything is sent
+    /// again from this device (Drive can't move files out of the hidden folder), whose copy stays until it is deleted.
+    func showDriveFolder() async {
+        guard let old = connection, old.service == .google, old.visible != true, !signingIn, work == nil else { return }
+        signingIn = true
+        defer { signingIn = false }
+        do {
+            var new = try await signIn.connect(.google, scope: SyncConnection.visibleScope + " " + SyncConnection.hiddenScope)
+            new.hiddenCopy = true
+            // A sync may have started by itself while Google's page was open.
+            guard work == nil else {
+                SyncCredentials.forget(new.id)
+                throw SyncProblem("Wait for the current sync to finish, then try again.")
+            }
+            disconnect()
+            guard connection == nil else { SyncCredentials.forget(new.id); return }
+            do { try connect(new) } catch { SyncCredentials.forget(new.id); throw error }
+            syncNow()
+        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+        } catch { problem = error.localizedDescription }
+    }
+
+    /// Deletes everything in the app's hidden Google Drive folder, once the player has confirmed it.
+    func deleteHiddenCopy() {
+        guard let current = connection, current.visible == true, current.hiddenCopy == true, work == nil else { return }
+        scheduled?.cancel()
+        isWorking = true
+        problem = nil
+        stopReason = nil
+        status = "Deleting the hidden copy"
+        work = Task {
+            defer {
+                isWorking = false
+                fraction = nil
+                work = nil
+                status = ""
+                if again { again = false; syncNow() }
+            }
+            do {
+                var hidden = current
+                hidden.visible = false
+                let storage = AccountSyncStorage(hidden)
+                let objects = try await storage.list()
+                SyncLog.write("deleting the hidden copy: \(objects.count) files")
+                var done = 0
+                for object in objects {
+                    try Task.checkCancellation()
+                    try await storage.remove(object)
+                    done += 1
+                    fraction = Double(done) / Double(objects.count)
+                }
+                SyncLog.write("hidden copy deleted")
+                connection?.hiddenCopy = nil
+                try persist()
+            } catch {
+                SyncLog.write("deleting the hidden copy stopped: \(SyncLog.describe(error))")
+                if !Task.isCancelled { problem = error.localizedDescription }
+            }
+        }
+    }
+
     /// Wi-Fi sync: pairs with a PC found on the network (or typed in by address) using the code it shows.
     func connectPC(_ found: WifiSync.Found?, address: String?, code: String) async {
         guard !signingIn, !isWorking, connection == nil else { return }

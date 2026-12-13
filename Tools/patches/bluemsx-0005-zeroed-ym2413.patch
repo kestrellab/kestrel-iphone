@@ -1,0 +1,39 @@
+diff --git a/Src/SoundChips/OpenMsxYM2413_2.h b/Src/SoundChips/OpenMsxYM2413_2.h
+index 0e111fa..cb766a1 100644
+--- a/Src/SoundChips/OpenMsxYM2413_2.h
++++ b/Src/SoundChips/OpenMsxYM2413_2.h
+@@ -5,6 +5,8 @@
+ #define __YM2413_2_HH__
+ 
+ #include <string>
++#include <cstring>
++#include <new>
+ 
+ using namespace std;
+ 
+@@ -229,6 +231,10 @@ public:
+ 	OpenYM2413_2(const string& name, short volume, const UINT32& time);
+ 	virtual ~OpenYM2413_2();
+ 
++	// Kestrel Lab: the chip starts zeroed, so members a state saves before they are set read the same on every heap.
++	static void* operator new(size_t size) { void* p = ::operator new(size); memset(p, 0, size); return p; }
++	static void operator delete(void* p) { ::operator delete(p); }
++
+ 	virtual void reset(const UINT32& time);
+ 	virtual void writeReg(UINT8 reg, UINT8 value, const UINT32& time);
+     virtual UINT8 peekReg(UINT8 r) { return reg[r]; }
+diff --git a/Src/SoundChips/YM2413.cpp b/Src/SoundChips/YM2413.cpp
+index 5ce7fb2..b384c60 100644
+--- a/Src/SoundChips/YM2413.cpp
++++ b/Src/SoundChips/YM2413.cpp
+@@ -42,6 +42,10 @@ extern "C" {
+ #define FREQUENCY        3579545
+  
+ struct YM_2413 {
++    // Kestrel Lab: zeroed, so the state never holds what the heap had there before.
++    static void* operator new(size_t size) { void* p = ::operator new(size); memset(p, 0, size); return p; }
++    static void operator delete(void* p) { ::operator delete(p); }
++
+     YM_2413() : address(0) {
+         if (0) {
+              ym2413 = new OpenYM2413("ym2413", 100, 0);

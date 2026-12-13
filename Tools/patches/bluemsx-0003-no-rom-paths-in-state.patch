@@ -1,0 +1,35 @@
+diff --git a/Src/Board/Machine.c b/Src/Board/Machine.c
+index 8943ab2..da738f2 100644
+--- a/Src/Board/Machine.c
++++ b/Src/Board/Machine.c
+@@ -1028,6 +1028,10 @@ void machineLoadState(Machine* machine)
+     machineUpdate(machine);
+ }
+ 
++#ifdef __LIBRETRO__
++static char kestrelNoPath[512];
++#endif
++
+ void machineSaveState(Machine* machine)
+ {
+     SaveState* state = saveStateOpenForWrite("machine");
+@@ -1091,10 +1095,19 @@ void machineSaveState(Machine* machine)
+         saveStateSet(state, tag, machine->slotInfo[i].error);
+         
+         sprintf(tag, "slotName%.2d", i);
++#ifdef __LIBRETRO__
++        /* Kestrel Lab: no ROM paths in a libretro state (they differ between devices; loading one doesn't read them) */
++        saveStateSetBuffer(state, tag, kestrelNoPath, 512);
++#else
+         saveStateSetBuffer(state, tag, machine->slotInfo[i].name, 512);
++#endif
+         
+         sprintf(tag, "slotInZipName%.2d", i);
++#ifdef __LIBRETRO__
++        saveStateSetBuffer(state, tag, kestrelNoPath, 128);
++#else
+         saveStateSetBuffer(state, tag, machine->slotInfo[i].inZipName, 128);
++#endif
+     }
+ 
+     saveStateClose(state);

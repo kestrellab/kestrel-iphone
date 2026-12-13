@@ -826,6 +826,41 @@ final class SyncEngine {
         try? fm.removeItem(at: registered.deletingLastPathComponent().appendingPathComponent("kestrel-sync-firmware"))
     }
 
+    /// Lists the new games whose files have all arrived while the rest are still being sent, so another device can take
+    /// them during a long first sync, and an interrupted one leaves a list behind. The full list comes at the end as
+    /// always.
+    private func publishSoFar(_ scans: [(game: Game, entry: SyncedGame, files: SyncFiles)], library: [String: SyncedGame],
+                              original: SyncCatalog) async throws {
+        // An early version's list still holds the Mii data, which moves to its own file at the end of this pass.
+        guard ownInlineMiis == nil else { return }
+        let new = scans.filter { scan in
+            library[scan.entry.key] == nil && own.games[scan.entry.key] == nil && !scan.files.blobs.values.contains(where: { missing($0) })
+        }
+        guard !new.isEmpty else { return }
+        if own.onRequest == nil {
+            // Without its small files this device would look like one with an older version.
+            var numbers = SyncRequestNumbers()
+            numbers.offers = try await publishSide(SyncOffers(writer: writer), was: offers[writer], number: nil)
+            numbers.wants = try await publishSide(SyncWants(writer: writer), was: wants[writer], number: nil)
+            own.onRequest = numbers
+        }
+        for scan in new {
+            let key = scan.entry.key
+            own.games[key] = scan.entry
+            if disk.journal.installed[key] != scan.game.id { disk.journal.seen[key] = nil }
+            disk.journal.installed[key] = scan.game.id
+        }
+        // Only games are added: the saves stay as the folder has them until this pass reaches them.
+        var listed = own
+        listed.saves = original.saves
+        own.generation += 1
+        listed.generation = own.generation
+        try await publish(listed.ordinary, kind: .main)
+        disk.journal.generations[writer] = own.generation
+        try disk.saveJournal()
+        SyncLog.write("listed \(new.count) more games while sending")
+    }
+
     /// `allowDownload`: when the player chooses games, the cloud games to download here (nil: all of them).
     func run(store: LibraryStore, games: [Game], skip: Set<UUID> = [], allowDownload: Set<String>? = nil,
              restoreRemoved: Bool, choice: SyncChoice?, installed: @MainActor (UUID) -> Void,
@@ -849,6 +884,7 @@ final class SyncEngine {
         let sentGames = self.files?.sentGames ?? []
         let toCheck = games.filter { !$0.isDemo && !skip.contains($0.id) }.count
         var checked = 0, moving = 0, early: Int64 = 0
+        var listedAt = ContinuousClock.now
         var taken = Set<String>(), last = ""
         space = await storage.freeSpace()
         if let space, !holding, let notice {
@@ -901,6 +937,10 @@ final class SyncEngine {
                     register(object)
                     moving -= 1
                     early += bytes
+                    if ContinuousClock.now - listedAt > .seconds(300) {
+                        try await publishSoFar(scans, library: library, original: original)
+                        listedAt = ContinuousClock.now
+                    }
                 }
                 last = game.title
                 await report()

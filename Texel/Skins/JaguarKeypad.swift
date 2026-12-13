@@ -4,7 +4,7 @@ import SwiftUI
 /// Many Jaguar games use it (weapon choice in Doom and Alien vs Predator, options, overlays). Keys reach Virtual Jaguar
 /// as the keyboard's number row, which the core reads as the keypad whatever the controller does (`GameInput.keypadKey`).
 /// The Intellivision, ColecoVision and Atari 5200 controllers have the same twelve keys; their cores read them the same way
-/// (Tools/patches: freeintv-keypad, gearcoleco-keypad, a5200-keypad).
+/// (the ColecoVision, Intellivision and 5200 keypads: buttons 16 to 27, GameInput.sharedKeypadSystems).
 struct JaguarKeypad: View {
     let input: GameInput
     /// The keys' names, in `labels` order.

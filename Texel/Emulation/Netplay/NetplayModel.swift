@@ -133,7 +133,7 @@ struct NetInput: Equatable {
         switch device {
         case RetroDevice.joypad:
             if id == RetroDevice.joypadMask { return Int16(truncatingIfNeeded: buttons) }
-            return id < 16 && buttons & (1 << id) != 0 ? 1 : 0
+            return id < 32 && buttons & (1 << id) != 0 ? 1 : 0
         case RetroDevice.analog:
             switch (index, id) {
             case (0, 0): return leftX

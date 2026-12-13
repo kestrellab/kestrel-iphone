@@ -100,6 +100,9 @@ final class CemuCore {
     let ensurePadLayer: (@convention(c) () -> Void)?
     /// Touch on the GamePad screen, in that surface's physical pixels.
     let setPadTouch: (@convention(c) (Double, Double, Bool) -> Void)?
+    /// The file or folder the last failed boot was about (the game, its update or its DLC). Optional: cores built
+    /// before patch muffin-texel-0006 don't have it.
+    let lastBootDetail: (@convention(c) () -> UnsafePointer<CChar>?)?
     var supportsGamePadScreen: Bool { registerPadRenderSurface != nil && releasePadRenderSurface != nil }
     /// Cemu's own on-screen text (controller profile, shader compiling, friends, battery, and the overlay's
     /// fps/CPU/RAM/debug lines). Texel turns all of it off; it is desktop debugging text, not player UI.
@@ -166,6 +169,7 @@ final class CemuCore {
         setVisibleOutputs = optional("cemu_bridge_set_visible_outputs")
         ensurePadLayer = optional("cemu_bridge_ensure_pad_layer")
         setPadTouch = optional("cemu_bridge_set_pad_touch")
+        lastBootDetail = optional("cemu_bridge_last_boot_detail")
         // Optional: an older core without one of these keeps that text.
         let notifications = ["controller_profiles", "controller_battery", "shader_compiling", "friends"]
             .map { "cemu_bridge_set_notification_\($0)" }
@@ -180,7 +184,12 @@ final class CemuCore {
         statusText().map { String(cString: $0) } ?? ""
     }
 
-    /// What a `CemuBridgeStatus` other than 0 means, in words for the player.
+    var bootDetail: String {
+        lastBootDetail?().map { String(cString: $0) } ?? ""
+    }
+
+    /// What a `CemuBridgeStatus` other than 0 means, in words for the player. 12 to 19 come from core patch
+    /// muffin-texel-0006, which tells apart the reasons 2 ("couldn't open") used to cover.
     static func describe(bootStatus: Int32) -> String {
         switch bootStatus {
         case 1: "This file isn't a Wii U program the core can run. Wii U games come as a WUA file, a WUD or WUX disc image, or an installed game folder (with code, content and meta inside)."
@@ -190,6 +199,14 @@ final class CemuCore {
         case 5: "This file isn't a Wii U game."
         case 6: "This is an update or DLC, not a game. Add the base game first."
         case 7, 10: "This game's files are incomplete. Copy the whole game from your console again, then add it again."
+        case 12: "This game folder is missing its meta files (meta/meta.xml, code/app.xml or code/cos.xml). Copy the whole game folder again, with its code, content and meta folders, then add it again."
+        case 13: "This game's files couldn't be read. They may be incomplete, damaged or still in iCloud. Copy the whole game to this device again, then add it again."
+        case 14: "This game's update couldn't be read. It may be incomplete or damaged. Add the update again."
+        case 15: "This game's extra content couldn't be read. It may be incomplete or damaged. Add it again."
+        case 16: "There isn't enough free memory to start this game. Close other apps, quit and reopen Kestrel Lab, then try again."
+        case 17: "The graphics couldn't start for this game. Quit and reopen Kestrel Lab, then try again."
+        case 18: "The Wii U core ran into an error while opening this game. Its files may be damaged. Add the game again."
+        case 19: "This Wii U system title isn't installed."
         default: String(format: "The Wii U core couldn't start this game (status %d).".localized, bootStatus)
         }
     }

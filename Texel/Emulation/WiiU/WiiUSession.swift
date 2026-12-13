@@ -273,7 +273,7 @@ final class WiiUSession: GameSession {
             let status = url.path.withCString { core.bootTitle($0) }
             let mode = CemuCore.CPUMode(rawValue: core.cpuMode()) ?? .undecided
             let detail = core.cpuModeDetail().map { String(cString: $0) } ?? ""
-            NSLog("texel-wiiu boot status=%d cpuMode=%d (%@) core says: %@", status, mode.rawValue, detail, core.status)
+            NSLog("texel-wiiu boot status=%d cpuMode=%d (%@) core says: %@ (about: %@)", status, mode.rawValue, detail, core.status, core.bootDetail)
             DispatchQueue.main.async { [self] in
                 booting = false
                 guard pendingURL == url else { return }

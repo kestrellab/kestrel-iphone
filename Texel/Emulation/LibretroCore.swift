@@ -447,6 +447,8 @@ final class LibretroCore {
     let setControllerPortDevice: (@convention(c) (UInt32, UInt32) -> Void)?
     /// Why the game could not be booted, or nil.
     let bootError: (@convention(c) () -> UnsafePointer<CChar>?)?
+    /// Azahar's reason for its last load failure (core patch azahar-0014); nil for other cores and older builds.
+    let azaharLoadError: ThreeDSLoadProblem.CoreFunction?
     let setVitaSystemRoot: (@convention(c) (UnsafePointer<CChar>?) -> Void)?
     let setVitaSKUFlag: (@convention(c) (UInt32) -> Void)?
     /// The real length of the state the last `serialize` wrote.
@@ -502,6 +504,7 @@ final class LibretroCore {
             unsafeBitCast($0, to: (@convention(c) (UInt32, UInt32) -> Void).self)
         }
         bootError = optional(kind == .vita ? "texel_vita_boot_error" : "texel_play_boot_error")
+        azaharLoadError = kind == .azahar ? optional("texel_azahar_load_error") : nil
         setVitaSystemRoot = optional("texel_vita_set_system_root")
         setVitaSKUFlag = optional("texel_vita_set_sku_flag")
         stateSize = optional("texel_play_state_size")
@@ -546,6 +549,7 @@ final class LibretroCore {
         capturePS2Metal = nil
         setControllerPortDevice = nil
         bootError = nil
+        azaharLoadError = nil
         setVitaSystemRoot = nil
         setVitaSKUFlag = nil
         stateSize = nil

@@ -1052,7 +1052,8 @@ final class EmulatorSession {
             }
             guard loaded else {
                 let detail = kind == .vita ? core.bootError?().map { String(cString: $0) }
-                    : kind == .azahar ? ThreeDSLoadProblem.explain(LibretroHost.lastCoreMessage, fileName: fileURL.lastPathComponent)
+                    : kind == .azahar ? (core.azaharLoadError.flatMap(ThreeDSLoadProblem.fromCore)
+                        ?? ThreeDSLoadProblem.explain(LibretroHost.lastCoreMessage, fileName: fileURL.lastPathComponent))
                     : kind == .mame ? ArcadeSets.loadProblem(for: fileURL)
                     : kind == .geolith ? NeoGeo.loadProblem(for: fileURL)
                     : nil
@@ -1105,6 +1106,15 @@ final class EmulatorSession {
                     core.deinitialize()
                     activeSession = nil
                     throw LibretroError.hardwareContext(reason)
+                }
+                // Azahar opens the game when the renderer comes up (context_reset), after retro_load_game returned
+                // true; a failure there would otherwise leave a black screen.
+                if let reason = core.azaharLoadError.flatMap(ThreeDSLoadProblem.fromCore) {
+                    core.unloadGame()
+                    texel_hw_context_destroy()
+                    core.deinitialize()
+                    activeSession = nil
+                    throw LibretroError.guest(reason)
                 }
                 usesHardwareRender = true
                 hardwareLayer = layer

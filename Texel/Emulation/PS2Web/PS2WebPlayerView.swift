@@ -214,14 +214,7 @@ struct PS2WebPlayerView: View {
                     if showFrameRate, session.measuredFPS > 0 { FrameRateBadge(fps: session.measuredFPS) }
                     Spacer()
                     if !showsTouchPad || (!style.usesButtonColors && !overlay) {
-                        Button { toggleMenu() } label: {
-                            Image(systemName: "line.3.horizontal")
-                                .font(.system(size: 15, weight: .bold))
-                                .frame(width: 40, height: 40)
-                                .background(.black.opacity(0.45), in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Game menu")
+                        GameMenuCornerButton { toggleMenu() }
                     }
                 }
                 .foregroundStyle(.white.opacity(0.85))
@@ -256,6 +249,7 @@ struct PS2WebPlayerView: View {
         .statusBarHidden(!KestrelLabs.statusBarWhilePlaying)
         .showsTouchesIfEnabled()
         .persistentSystemOverlays(.hidden)
+        .controllerEventsGoToGame()
         .onAppear(perform: begin)
         .recordsFrameRate(game: game.id, running: !showMenu && scenePhase == .active) { session.measuredFPS }
         .onDisappear(perform: end)

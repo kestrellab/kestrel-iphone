@@ -451,6 +451,7 @@ struct PlayerView: View {
         .showsTouchesIfEnabled()
         .overlay(alignment: .top) { AchievementBanner() }
         .persistentSystemOverlays(.hidden)
+        .controllerEventsGoToGame()
         .focusable()
         .focusEffectDisabled()
         .focused($keyboardFocus)
@@ -658,6 +659,7 @@ struct PlayerView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(showJaguarKeypad ? "Hide keypad" : "Show keypad")
+                    .touchOnlyControl()
                     .accessibilityIdentifier("jaguar.keypad.toggle")
                 }
                 if game.system.hasKeyboard {
@@ -669,55 +671,38 @@ struct PlayerView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(showComputerKeyboard ? "Hide keyboard" : "Show keyboard")
+                    .touchOnlyControl()
                     .accessibilityIdentifier("computer.keyboard.toggle")
                 }
                 if pad.isConnected, game.system.rewindAvailable {
-                    Button(action: openQuickRewind) {
-                        Image(systemName: "backward.fill")
-                            .font(.system(size: 14, weight: .bold))
-                            .frame(width: 44, height: 44)
-                            .background(.black.opacity(0.45), in: Circle())
-                    }
-                    .buttonStyle(.plain).accessibilityLabel("Open rewind")
+                    GameRewindCornerButton(action: openQuickRewind)
                 }
                 // Same fast forward as the touch shortcut (1×, 2×, 4×), within reach while a controller hides the
                 // touch controls. Not online, and not where the touch shortcut is left out.
                 if pad.isConnected, game.supportsStateShortcuts, !session.onlineLocked {
                     let fast = session.speed != 1
-                    Button { performQuickAction(.fastForward) } label: {
-                        Image(systemName: "forward.fill")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(fast ? Color.black : Color.white.opacity(0.85))
-                            .frame(width: 44, height: 44)
-                            .background(fast ? AnyShapeStyle(Theme.v) : AnyShapeStyle(Color.black.opacity(0.45)), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Fast forward")
-                    .accessibilityValue(fast ? "\(session.speed)×" : "Off")
-                    .accessibilityIdentifier("hud.fastForward")
+                    // A tap target, like the menu button: a controller's south button must never press it.
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(fast ? Color.black : Color.white.opacity(0.85))
+                        .frame(width: 44, height: 44)
+                        .background(fast ? AnyShapeStyle(Theme.v) : AnyShapeStyle(Color.black.opacity(0.45)), in: Circle())
+                        .contentShape(Circle())
+                        .onTapGesture { performQuickAction(.fastForward) }
+                        .touchOnlyTapTarget()
+                        .accessibilityAction { performQuickAction(.fastForward) }
+                        .accessibilityLabel("Fast forward")
+                        .accessibilityValue(fast ? "\(session.speed)×" : "Off")
+                        .accessibilityIdentifier("hud.fastForward")
                 }
                 // Aim with iPhone: pointing at the middle of the TV and tapping this lines the pointer up again when it
                 // has drifted.
                 if phoneAiming {
-                    Button(action: recenterPhoneAim) {
-                        Image(systemName: "scope")
-                            .font(.system(size: 15, weight: .bold))
-                            .frame(width: 40, height: 40)
-                            .background(.black.opacity(0.45), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Recenter")
-                    .accessibilityIdentifier("hud.recenterAim")
+                    GameCornerTapButton(systemImage: "scope", label: "Recenter", action: recenterPhoneAim)
+                        .accessibilityIdentifier("hud.recenterAim")
                 }
                 if showMenuButton {
-                    Button { toggleMenu() } label: {
-                        Image(systemName: "line.3.horizontal")
-                            .font(.system(size: 15, weight: .bold))
-                            .frame(width: 40, height: 40)
-                            .background(.black.opacity(0.45), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Game menu")
+                    GameMenuCornerButton { toggleMenu() }
                 }
             }
             .foregroundStyle(.white.opacity(0.85))
@@ -1938,11 +1923,14 @@ private struct ScreenEffectSlowdownBanner: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
+                // Touch only, like every control over a running game: a controller's south button must never press them.
                 Button("Turn off", action: turnOff)
                     .buttonStyle(.borderedProminent)
+                    .touchOnlyControl()
                     .accessibilityIdentifier("player.screenEffect.turnOff")
                 Button("Keep", action: keep)
                     .buttonStyle(.bordered)
+                    .touchOnlyControl()
                     .accessibilityIdentifier("player.screenEffect.keep")
             }
             .font(Theme.display(14, weight: .semibold))

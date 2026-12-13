@@ -288,9 +288,13 @@ struct SwitchPlayerView: View {
                     VStack {
                         HStack {
                             Spacer()
-                            Button { showMenu = true } label: {
-                                Image(systemName: "pause.fill").padding(11).background(.black.opacity(0.55), in: Circle())
-                            }.accessibilityLabel("Pause game")
+                            // A tap target, not a Button: a controller's south button must never open the menu.
+                            Image(systemName: "pause.fill").padding(11).background(.black.opacity(0.55), in: Circle())
+                                .contentShape(Circle())
+                                .onTapGesture { showMenu = true }
+                                .touchOnlyTapTarget()
+                                .accessibilityLabel("Pause game")
+                                .accessibilityAction { showMenu = true }
                         }
                         Spacer()
                     }.padding(8)
@@ -301,6 +305,7 @@ struct SwitchPlayerView: View {
         .preferredColorScheme(.dark)
         .statusBarHidden(!KestrelLabs.statusBarWhilePlaying)
         .showsTouchesIfEnabled()
+        .controllerEventsGoToGame()
         .observeDuoHinge { closed, partial in
             hingeClosed = closed
             hingePartiallyOpen = partial

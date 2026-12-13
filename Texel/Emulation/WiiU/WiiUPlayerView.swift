@@ -282,23 +282,12 @@ struct WiiUPlayerView: View {
                     Spacer()
                     // A console skin carries its own swap key; the others get this floating one.
                     if bothScreens && !(showsTouchPad && !overlay && style.usesButtonColors) {
-                        Button { swapScreens.toggle() } label: {
-                            Image(systemName: "arrow.up.arrow.down")
-                                .frame(width: 40, height: 40)
-                                .background(.black.opacity(0.45), in: Circle())
+                        GameCornerTapButton(systemImage: "arrow.up.arrow.down", label: "Swap TV and GamePad screens") {
+                            swapScreens.toggle()
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Swap TV and GamePad screens")
                     }
                     if !showsTouchPad || (!style.usesButtonColors && !overlay) {
-                        Button { toggleMenu() } label: {
-                            Image(systemName: "line.3.horizontal")
-                                .font(.system(size: 15, weight: .bold))
-                                .frame(width: 40, height: 40)
-                                .background(.black.opacity(0.45), in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Game menu")
+                        GameMenuCornerButton { toggleMenu() }
                     }
                 }
                 .foregroundStyle(.white.opacity(0.85))
@@ -338,6 +327,7 @@ struct WiiUPlayerView: View {
             hingePartiallyOpen = partial
         }
         .persistentSystemOverlays(.hidden)
+        .controllerEventsGoToGame()
         .focusable()
         .focusEffectDisabled()
         .focused($keyboardFocus)

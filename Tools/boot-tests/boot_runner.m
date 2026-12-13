@@ -383,6 +383,8 @@ static int16_t recordedInput(unsigned port, unsigned device, unsigned index, uns
     if (port >= kinpPlayers || runFrame >= kinpFrames) return 0;
     const uint8_t *p = (const uint8_t *)kinp.bytes + 10 + ((size_t)runFrame * kinpPlayers + port) * 12;
     uint32_t buttons = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+    // The shared keypad (kestrel-android docs/online-cores.md, section 3): keys 1-9, *, 0, # are buttons bits 16-27.
+    if (device == RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1)) return id < 12 && (buttons >> (16 + id) & 1) ? 1 : 0;
     switch (device & RETRO_DEVICE_MASK) {
     case RETRO_DEVICE_JOYPAD:
         if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)(buttons & 0xFFFF);

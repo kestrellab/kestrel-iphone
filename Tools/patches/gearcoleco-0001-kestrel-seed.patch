@@ -1,0 +1,44 @@
+diff --git a/src/GearcolecoCore.cpp b/src/GearcolecoCore.cpp
+--- a/src/GearcolecoCore.cpp
++++ b/src/GearcolecoCore.cpp
+@@ -96,6 +96,11 @@
+     SafeDelete(m_pRandom);
+ }
+ 
++void GearcolecoCore::SeedRandom(u32 seed)
++{
++    m_pRandom->Seed(seed);
++}
++
+ void GearcolecoCore::Init(GC_Color_Format pixelFormat)
+ {
+     Log("Loading %s core %s by Ignacio Sanchez", GEARCOLECO_TITLE, GEARCOLECO_VERSION);
+diff --git a/src/GearcolecoCore.h b/src/GearcolecoCore.h
+--- a/src/GearcolecoCore.h
++++ b/src/GearcolecoCore.h
+@@ -55,6 +55,8 @@
+     GearcolecoCore();
+     ~GearcolecoCore();
+     void Init(GC_Color_Format pixelFormat = GC_PIXEL_RGBA8888);
++    // Kestrel Lab: a fixed seed instead of the clock, before a game is loaded (its RAM is filled from it at reset).
++    void SeedRandom(u32 seed);
+     bool RunToVBlank(u8* pFrameBuffer, s16* pSampleBuffer, int* pSampleCount, GC_Debug_Run* debug = NULL, bool render = true);
+     bool LoadROM(const char* szFilePath, Cartridge::ForceConfiguration* config = NULL, bool softpatching = false);
+     bool LoadROMFromBuffer(const u8* buffer, int size, Cartridge::ForceConfiguration* config = NULL,
+diff --git a/platforms/libretro/libretro.cpp b/platforms/libretro/libretro.cpp
+--- a/platforms/libretro/libretro.cpp
++++ b/platforms/libretro/libretro.cpp
+@@ -280,6 +280,13 @@
+ #endif
+ 
+     core->EnableHostHotkeys(true);
++
++    // Kestrel Lab: the online test's and online play's fixed seed (core option kestrel_seed); unset or 0, the clock.
++    {
++        struct retro_variable seed = { "kestrel_seed", NULL };
++        if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &seed) && seed.value && strtoul(seed.value, NULL, 10) != 0)
++            core->SeedRandom((u32)strtoul(seed.value, NULL, 10));
++    }
+ 
+     frame_buffer = new u8[GC_VIDEO_MAX_WIDTH * GC_VIDEO_MAX_HEIGHT * 2];
+ 

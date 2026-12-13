@@ -1,0 +1,44 @@
+diff --git a/src/common/Variant.hxx b/src/common/Variant.hxx
+index 95b6abf..9e424f8 100644
+--- a/src/common/Variant.hxx
++++ b/src/common/Variant.hxx
+@@ -20,6 +20,7 @@
+ 
+ #include <optional>
+ #include <variant>
++#include <cstdlib>
+ 
+ #include "Rect.hxx"
+ #include "bspf.hxx"
+@@ -209,10 +210,11 @@ class Variant
+ 
+           if constexpr(std::is_arithmetic_v<T>)  return FLT(v);
+           else if constexpr(std::is_convertible_v<T, string_view>) {
+-            float result{};
+-            auto sv = string_view(v);
+-            const auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), result);
+-            return (ec == std::errc{}) ? result : 0.F;
++            // Floating-point std::from_chars needs iOS 26; strtof works on every system.
++            const std::string text{std::string_view{v}};
++            char* end = nullptr;
++            const float result = std::strtof(text.c_str(), &end);
++            return end != text.c_str() ? result : 0.F;
+           }
+           else
+             return 0.F;
+@@ -224,10 +226,11 @@ class Variant
+ 
+           if constexpr(std::is_arithmetic_v<T>)  return DBL(v);
+           else if constexpr(std::is_convertible_v<T, string_view>) {
+-            double result{};
+-            auto sv = string_view(v);
+-            auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), result);
+-            return (ec == std::errc{}) ? result : 0.0;
++            // Floating-point std::from_chars needs iOS 26; strtod works on every system.
++            const std::string text{std::string_view{v}};
++            char* end = nullptr;
++            const double result = std::strtod(text.c_str(), &end);
++            return end != text.c_str() ? result : 0.0;
+           }
+           else
+             return 0.0;

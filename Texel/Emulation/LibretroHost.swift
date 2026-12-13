@@ -113,8 +113,12 @@ extension LibretroCore.Kind {
     var optionDefaults: [String: String] {
         switch self {
         case .flycast:
+            // The app paces cores by their frame rate. With Flycast's threaded rendering one retro_run lasts until
+            // the game's next new picture, so scenes drawn below 60 fps ran several times too fast (found by Texel
+            // 1.0.7). One vblank per call keeps real time.
             return ["reicast_internal_resolution": "640x480", "reicast_device_port1_slot1": "VMU",
-                    "reicast_per_content_vmus": "All VMUs"]
+                    "reicast_per_content_vmus": "All VMUs",
+                    "reicast_threaded_rendering": "disabled", "reicast_vblank_pacing": "enabled"]
         case .pcsx:
             return ["pcsx_rearmed_bios": "auto"]
         case .beetleSaturn:

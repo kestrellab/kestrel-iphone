@@ -12,13 +12,16 @@ Android and Windows mean a console may be coded for online play between them.
 - Both cores carry a seed patch (`*-kestrel-seed.patch`): the core option `kestrel_seed` replaces the clock as the
   seed of their random number generator. The test sets it to 1. `stella-0003` drops a clear of all inputs that a
   timer thread made half a second after starting. `gearcoleco-0002-kestrel-keypad` is the keypad all three apps share:
-  joypad ids 16-27 press keys 1-9, *, 0, # on ports 0 and 1 (written by kestrel-android).
+  joypad ids 16-27 press keys 1-9, *, 0, # on ports 0 and 1 (written by kestrel-android); `freeintv-0001` and
+  `a5200-0001` are the same for those cores. a5200 uses its built-in Altirra OS and keeps no main memory, so compare
+  its state lines.
 - `Tools/boot-tests/boot_runner.m` plays the recording (`--kinp`, `--result`, `--no-halfway`).
 
 ## Content
 
 All made by kestrel-android's `tools/make_test_roms.py --netplay` (the third version: the recording also holds keypad keys, which the ColecoVision program reads). Nothing in them comes from any
-game. `colecoVision/colecovision.rom` is a stand-in of ours that only starts the cartridge, not the console's BIOS.
+game. `colecoVision/colecovision.rom` and `intellivision/exec.bin` and `grom.bin` are stand-ins of ours that only start
+the cartridge, not the consoles' own system files.
 
 | File | SHA-1 |
 |---|---|
@@ -26,3 +29,7 @@ game. `colecoVision/colecovision.rom` is a stand-in of ours that only starts the
 | `atari2600/stir.a26` | 53e778ccb46afdf439546af22a902f6dfe77b802 |
 | `colecoVision/stir.col` | 31691f8683710848e884d42ecca719bbbc479b06 |
 | `colecoVision/colecovision.rom` | 041db2177a8a58daa5585d57f14b9b8602fb5cd0 |
+| `intellivision/stir.int` | a696bd81c68dc222b5a2f2288e26658fa38f2580 |
+| `intellivision/exec.bin` | c029ef177da913d52a6208560f0d6ef673c00ec4 |
+| `intellivision/grom.bin` | 605db3fdbaff4ba13729371ad0c4fbab3889378e |
+| `atari5200/stir.a52` | 5c786c3fd871bbc15fa6de13c6a09c4990368ae4 |

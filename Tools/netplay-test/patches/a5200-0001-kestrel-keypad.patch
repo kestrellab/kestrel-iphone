@@ -1,0 +1,45 @@
+Kestrel Lab: the keypad of both players, the same in every Kestrel Lab app (docs/online-cores.md, section 3).
+For player p and key i (1 2 3 4 5 6 7 8 9 * 0 #, i from 0 to 11) the core asks input_state(p, RETRO_DEVICE_JOYPAD, 0, 16 + i),
+which is bit 16 + i of the buttons an online room sends. Player 1's keypad is also on the keyboard's number row (minus for *,
+equals for #), for the app's on-screen keypad. Frontends that know no button past 15 answer 0, so nothing else changes.
+
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -952,9 +952,27 @@
+    return 0;
+ }
+ 
++/* Kestrel Lab: both players' keypads (the patch's heading says how). The 5200 hears every controller's keypad on the
++ * same lines, so the first key held, player 1's first, is the one. Returns the key's code, or 0 when none is down. */
++static unsigned a5200_kestrel_keypad(void)
++{
++   static const unsigned keys[12]  = { RETROK_1, RETROK_2, RETROK_3, RETROK_4, RETROK_5, RETROK_6, RETROK_7, RETROK_8, RETROK_9, RETROK_MINUS, RETROK_0, RETROK_EQUALS };
++   static const unsigned codes[12] = { AKEY_5200_1, AKEY_5200_2, AKEY_5200_3, AKEY_5200_4, AKEY_5200_5, AKEY_5200_6,
++                                       AKEY_5200_7, AKEY_5200_8, AKEY_5200_9, AKEY_5200_ASTERISK, AKEY_5200_0, AKEY_5200_HASH };
++   unsigned port;
++   size_t i;
++   for (port = 0; port < 2; port++)
++      for (i = 0; i < 12; i++)
++         if (input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, 16 + i) ||
++             (port == 0 && input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, keys[i])))
++            return codes[i];
++   return 0;
++}
++
+ static void update_input(void)
+ {
+    size_t pad_idx;
++   unsigned keypad_key;
+ 
+    key_code   = 0;
+    key_shift  = 0;
+@@ -1092,6 +1110,8 @@
+          key_code += AKEY_5200_3;
+       else if (joypad_bits & (1 << RETRO_DEVICE_ID_JOYPAD_L3))
+          key_code += AKEY_5200_7;
++      else if ((keypad_key = a5200_kestrel_keypad()) != 0)
++         key_code += keypad_key;
+       else if (input_hack != INPUT_HACK_DUAL_STICK)
+       {
+          /* If dual stick hack is disabled, right analog

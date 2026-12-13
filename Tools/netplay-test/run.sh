@@ -8,18 +8,18 @@ udid=$1 cores=$(cd "$2" && pwd) runner=$3 out=$4
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 status=0
-run() {  # name, core, program, system folder with its BIOS (or empty)
+run() {  # name, core, program, system files (space-separated, or empty)
   local name=$1 core=$2 program=$3 bios=$4
   for mode in halfway plain again; do
     local sys save
     sys=$(mktemp -d) save=$(mktemp -d)
-    [[ -n $bios ]] && cp "$here/content/$bios" "$sys/"
+    for file in $bios; do cp "$here/content/$file" "$sys/"; done
     mkdir -p "$out/dump/$name-$mode"
     local flags=(--dump "$out/dump/$name-$mode")
     [[ $mode == plain ]] && flags+=(--no-halfway)
     xcrun simctl spawn "$udid" "$PWD/$runner" --core "$cores/${core}_libretro.dylib" --content "$here/content/$program" \
       --kinp "$here/content/recording.kinp" --result "$out/$name-$mode.txt" --system-dir "$sys" --save-dir "$save" \
-      -o kestrel_seed=1 --timeout 600 ${flags[@]+"${flags[@]}"} > "$out/$name-$mode.log" 2>&1
+      -o kestrel_seed=1 -o a5200_bios=internal --timeout 600 ${flags[@]+"${flags[@]}"} > "$out/$name-$mode.log" 2>&1
     if [[ ! -s $out/$name-$mode.txt ]] || grep -q '^error:' "$out/$name-$mode.txt"; then
       echo "::error::$name ($mode) failed"; tail -20 "$out/$name-$mode.log"; status=1
     fi
@@ -37,5 +37,7 @@ run() {  # name, core, program, system folder with its BIOS (or empty)
 }
 run atari2600 stella atari2600/stir.a26 ""
 run colecoVision gearcoleco colecoVision/stir.col colecoVision/colecovision.rom
+run intellivision freeintv intellivision/stir.int "intellivision/exec.bin intellivision/grom.bin"
+run atari5200 a5200 atari5200/stir.a52 ""
 cp "$cores"/*.revision "$out/" 2>/dev/null || true
 exit $status

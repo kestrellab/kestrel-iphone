@@ -26,7 +26,7 @@ jobs:
           xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
           sudo xcode-select -s "$xcode"
       - name: Build the cores
-        run: bash Tools/netplay-test/build_cores.sh build/cores stella gearcoleco
+        run: bash Tools/netplay-test/build_cores.sh build/cores stella gearcoleco freeintv a5200
       - name: Build the runner
         run: Tools/boot-tests/build_runner.sh build/boot_runner
       - name: Boot a simulator

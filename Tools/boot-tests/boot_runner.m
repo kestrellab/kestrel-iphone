@@ -595,6 +595,7 @@ int main(int argc, char **argv) {
         SYM(retro_unserialize);
         SYM(retro_get_memory_data);
         SYM(retro_get_memory_size);
+        SYM(retro_set_controller_port_device);
         if (!core) {
             snprintf(error, sizeof error, "%s", dlerror());
         } else if (!p_retro_api_version || !p_retro_init || !p_retro_load_game || !p_retro_run || !p_retro_set_environment ||
@@ -639,6 +640,10 @@ int main(int argc, char **argv) {
             if (!loaded) {
                 snprintf(error, sizeof error, "retro_load_game returned false");
             } else {
+                // Online test rule (kestrel-android docs/online-cores.md): after load_game, every port up to the
+                // player count holds a joypad, as the apps do when a room starts.
+                if (kinp && p_retro_set_controller_port_device)
+                    for (unsigned port = 0; port < kinpPlayers; port++) p_retro_set_controller_port_device(port, RETRO_DEVICE_JOYPAD);
                 p_retro_get_system_av_info(&av);
 #ifdef BOOTTEST_VULKAN
                 if (vulkanLoaded && texel_hw_requested()) {

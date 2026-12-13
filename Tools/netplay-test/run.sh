@@ -16,11 +16,15 @@ run() {  # name, core, program, system files (space-separated, or empty), extra 
   for mode in halfway plain again; do
     local sys save
     sys=$(mktemp -d) save=$(mktemp -d)
-    for file in $bios; do cp "$here/content/$file" "$sys/"; done
+    for file in $bios; do
+      # @bluemsx: the machine and database files the app ships beside blueMSX (Cores/bluemsx_assets).
+      if [[ $file == @bluemsx ]]; then cp -R "$here/../../Cores/bluemsx_assets/Machines" "$here/../../Cores/bluemsx_assets/Databases" "$sys/"
+      else cp "$here/content/$file" "$sys/"; fi
+    done
     mkdir -p "$out/dump/$name-$mode"
     local flags=(--dump "$out/dump/$name-$mode")
     [[ $mode == plain ]] && flags+=(--no-halfway)
-    for flag in $extra; do flags+=("$flag"); done
+    for flag in $extra; do flags+=("${flag//\~/ }"); done  # ~ stands for a space inside an option value
     xcrun simctl spawn "$udid" "$PWD/$runner" --core "$cores/${core}_libretro.dylib" --content "$here/content/$program" \
       --kinp "$here/content/recording.kinp" --result "$out/$name-$mode.txt" --system-dir "$sys" --save-dir "$save" \
       -o kestrel_seed=1 -o a5200_bios=internal --timeout 600 ${flags[@]+"${flags[@]}"} > "$out/$name-$mode.log" 2>&1
@@ -50,5 +54,7 @@ run atari5200-given a5200 atari5200/stir.a52 "" --given-options-only
 # and only from a path: handed the bytes, it loads the disc as a cartridge. Both cores ask for the path, as the app gives.
 run neoGeo geolith neoGeo/stir.neo neoGeo/aes.zip "-o geolith_system_type=aes --fullpath"
 run segaCD clownmdemu segaCD/stir.iso "" --fullpath
+# blueMSX with bluemsx-0001 (no host clock or leftover heap bytes in its states), the clock fixed at 1985-01-01.
+run msx bluemsx msx/stir.rom @bluemsx "-o bluemsx_msxtype=Auto -o bluemsx_rtc_source=fixed~epoch"
 cp "$cores"/*.revision "$out/" 2>/dev/null || true
 exit $status

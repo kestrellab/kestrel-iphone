@@ -21,6 +21,7 @@ for core in ${cores[@]}; do
     gearcoleco) repo=drhelius/Gearcoleco; rev=cc4bea36410d185f97a706f78caf0a96b2d59095; dir=platforms/libretro ;;
     freeintv)   repo=libretro/FreeIntv;   rev=23fdc03330c31dc7c866ef216a74baf25e4095e5; dir=. ;;
     a5200)      repo=libretro/a5200;      rev=40c6f2f1ad4a3145b328d5baaf010fae6c7e752b; dir=. ;;
+    bluemsx)    repo=libretro/blueMSX-libretro; rev=75de53a3c851e1e951f09add6b59314cdf06b46b; dir=. ;;
     *) echo "unknown core $core" >&2; exit 2 ;;
   esac
   src="$work/$core"
@@ -33,7 +34,7 @@ for core in ${cores[@]}; do
   done
   extra=()
   [[ $core == a5200 ]] && extra=(SHARED=-dynamiclib)
-  if [[ $core == gearcoleco || $core == freeintv || $core == a5200 ]]; then
+  if [[ $core == gearcoleco || $core == freeintv || $core == a5200 || $core == bluemsx ]]; then
     find "$src" -maxdepth 3 -name 'Makefile*' -exec sed -i '' 's/-miphoneos-version-min=[0-9.]*//g' {} +
   fi
   echo "Building $core at $(git -C "$src" rev-parse HEAD)"

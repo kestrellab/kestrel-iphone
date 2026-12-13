@@ -1,0 +1,30 @@
+diff --git a/Src/Board/Board.c b/Src/Board/Board.c
+index af77bee..7f102bb 100644
+--- a/Src/Board/Board.c
++++ b/Src/Board/Board.c
+@@ -1087,8 +1087,12 @@ void boardSaveState(const char* stateFile, int screenshot)
+     }
+ 
+     memset(buf, 0, 128);
++#ifndef __LIBRETRO__
+     time(&ltime);
+     strftime(buf, 128, "%X   %A, %B %d, %Y", localtime(&ltime));
++#else
++    (void)ltime; /* Kestrel Lab: no host clock in a libretro state, so the same game gives the same state */
++#endif
+     zipSaveFile(stateFile, "date.txt", 1, buf, strlen(buf) + 1);
+ 
+     saveStateDestroy();
+diff --git a/Src/Utils/ziphelper.c b/Src/Utils/ziphelper.c
+index 227bf88..07c0ff9 100644
+--- a/Src/Utils/ziphelper.c
++++ b/Src/Utils/ziphelper.c
+@@ -197,7 +197,7 @@ int memFileSave(const char* zipName, const char* filename, int append, void* buf
+     if (memZipFile == NULL || memZipFile->count == MAX_FILES_IN_ZIP)
+         return 0;
+     
+-    memFile         = (MemFile*)malloc(sizeof(MemFile));
++    memFile         = (MemFile*)calloc(1, sizeof(MemFile)); /* Kestrel Lab: no stray bytes after the name in a state */
+     memFile->buffer = (char*)malloc(size);
+     memcpy(memFile->buffer, buffer, size);
+     memFile->size   = size;

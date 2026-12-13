@@ -27,7 +27,7 @@ jobs:
           xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
           sudo xcode-select -s "$xcode"
       - name: Build the cores
-        run: bash Tools/netplay-test/build_cores.sh build/cores stella gearcoleco freeintv a5200
+        run: bash Tools/netplay-test/build_cores.sh build/cores stella gearcoleco freeintv a5200 bluemsx
       - name: Add the app's own Neo Geo and Sega CD cores
         run: |
           for core in geolith clownmdemu; do

@@ -110,6 +110,12 @@ final class ControllerManager {
     /// While a home computer game plays, a hardware keyboard's keys (pressed and released) go here first; returning true
     /// keeps the key from the app's own shortcuts. Nil everywhere else.
     @ObservationIgnored var onRawKey: ((GCKeyCode, Bool) -> Bool)?
+    /// While set, the next controller button pressed is reported here (Controller buttons: remapping by pressing a
+    /// button) and no navigation commands are sent. Buttons already held when it is set are ignored until let go.
+    @ObservationIgnored var onCaptureSource: ((PadSource) -> Void)? {
+        didSet { captureIgnores = boundGamepad.map { pad in Set(PadSource.allCases.filter { $0.isPressed(on: pad) }) } ?? [] }
+    }
+    @ObservationIgnored private var captureIgnores: Set<PadSource> = []
     /// While set (Adjust picture), the triggers also send L and R (previous and next tab), as the shoulders do.
     @ObservationIgnored var triggersSendShoulders = false
     @ObservationIgnored var onRewindShortcut: (() -> Void)? {
@@ -156,6 +162,7 @@ final class ControllerManager {
 
     /// Entry point for controller buttons and for keyboard keys mapped to the same commands.
     func send(_ command: PadCommand) {
+        if onCaptureSource != nil { return }
         if suppressNavigation && command != .menu { return }
         onCommand(command)
         if command == .menu, handlers.last?.capturesMenu != true {
@@ -190,6 +197,7 @@ final class ControllerManager {
                 button.pressedChangedHandler = nil
             }
             old.buttonOptions?.pressedChangedHandler = nil
+            old.valueChangedHandler = nil
             old.dpad.valueChangedHandler = nil
             old.leftThumbstick.valueChangedHandler = nil
         }
@@ -258,6 +266,16 @@ final class ControllerManager {
         }
         gamepad.leftTrigger.pressedChangedHandler = triggersChanged
         gamepad.rightTrigger.pressedChangedHandler = triggersChanged
+        // Remapping by pressing: only does anything while a screen waits for a press (`onCaptureSource`).
+        gamepad.valueChangedHandler = { [weak self] pad, _ in
+            guard let self, pad === self.boundGamepad, let capture = self.onCaptureSource else { return }
+            let down = Set(PadSource.allCases.filter { $0.isPressed(on: pad) })
+            self.captureIgnores.formIntersection(down)
+            if let source = PadSource.allCases.first(where: { down.contains($0) && !self.captureIgnores.contains($0) }) {
+                self.onCaptureSource = nil
+                capture(source)
+            }
+        }
     }
 
     private func bindDirections(_ dpad: GCControllerDirectionPad) {
@@ -269,7 +287,7 @@ final class ControllerManager {
 
     private func bindMenu(_ menu: GCControllerButtonInput) {
         menu.pressedChangedHandler = { [weak self] _, _, pressed in
-            guard let self else { return }
+            guard let self, self.onCaptureSource == nil else { return }
             if let raw = self.onRawMenu { raw(pressed) } else if pressed { self.send(.menu) }
         }
     }

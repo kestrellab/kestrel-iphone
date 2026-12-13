@@ -308,6 +308,22 @@ struct MappingProfile: Identifiable, Codable, Hashable {
     var isStandard: Bool {
         PadSource.allCases.allSatisfy { target(for: $0) == $0.standardTarget(for: system) }
     }
+
+    /// Makes `source` press `target`. A button that pressed `target` before takes over `source`'s old job, so a swap
+    /// never leaves a console button without a controller button.
+    mutating func capture(_ source: PadSource, for target: RetroPad) {
+        let previous = self.target(for: source)
+        guard previous != target else { return }
+        for other in PadSource.allCases where other != source && self.target(for: other) == target {
+            set(previous, for: other)
+        }
+        set(target, for: source)
+    }
+
+    /// The controller buttons that press `target`.
+    func sources(for target: RetroPad) -> [PadSource] {
+        PadSource.allCases.filter { self.target(for: $0) == target }
+    }
 }
 
 /// Mapping profiles, the profile each console uses, and the profile a single game uses instead.

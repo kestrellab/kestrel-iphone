@@ -151,6 +151,8 @@ struct PlayerView: View {
     @State private var showPreferences = false
     @State private var touchPlayerOne = false
     @State private var showCheats = false
+    /// Pause menu › Controller buttons (ControllerButtonsSheet).
+    @State private var showControllerButtons = false
     @State private var vitaTouchMode: GamePreferences.VitaTouchMode = .front
     @State private var showMenu = false
     @State private var showControlSettings = false
@@ -217,7 +219,7 @@ struct PlayerView: View {
         // game column.
         case resume, musicSource, track, playback, brightness, sound, preferences, restart, exit, quickRewind, save, load, rewind, disc, lynxRotation, tvSwap
         case translate, ambientGlow, fastForward, sourceLanguage, targetLanguage, playerOne, rearTouch, handheldMotion, wiiController, motionPlus, phoneMotion, phoneAim, recenterAim, stickSwing
-        case cheats, manual, controllerLook, skinChoice, touchControls, adjustPicture, resetPicture, screenshot, pictureInPicture, netplay
+        case cheats, manual, controllerLook, skinChoice, touchControls, controllerButtons, adjustPicture, resetPicture, screenshot, pictureInPicture, netplay
     }
 
     private var menuItems: [MenuItem] {
@@ -245,6 +247,7 @@ struct PlayerView: View {
             case .pictureInPicture: GamePictureInPicture.deviceSupports
             case .netplay: supportsNetplay
             case .adjustPicture, .resetPicture: canAdjustPicture
+            case .controllerButtons: pad.isConnected && game.system.supportsMapping
             default: true
             }
         }
@@ -514,6 +517,7 @@ struct PlayerView: View {
             Button("Restart", role: .destructive) { session.restart(); toggleMenu() }
         } message: { Text("Progress since your last save will be lost.") }
         .sheet(isPresented: $showPreferences, onDismiss: applyControllerPreference) { Group { GamePreferencesView(game: game, pausedFrame: session.presentedSoftwareFrame) }.texelEnvironment() }
+        .modifier(ControllerButtonsPresentation(isPresented: $showControllerButtons, game: game, onDismiss: applyMapping))
         .sheet(isPresented: $showCheats) { Group { GameCheatsView(game: game, rom: library.fileURL(for: game), session: session) }.texelEnvironment() }
         .sheet(isPresented: $showNetplay) { Group {
             NetplaySheet(game: game, file: GameCubeDiscSet.launch(for: game, in: library).file)
@@ -950,6 +954,9 @@ struct PlayerView: View {
                     .pauseItemFrame(MenuItem.controllerLook.rawValue)
             }
             menuRow(.touchControls, "Touch controls", "gamecontroller")
+            if menuItems.contains(.controllerButtons) {
+                menuRow(.controllerButtons, "Controller buttons", "gamecontroller.fill")
+            }
             if showsTouchPad && skins.display(for: game.system) == .skin && !skins.selection(for: game.system).hasPrefix("import:") {
                 Button { beginLayoutEdit() } label: {
                     PauseActionLabel("Move on-screen buttons", "hand.draw")
@@ -1195,6 +1202,7 @@ struct PlayerView: View {
         case .tvSwap: ExternalGameDisplay.shared.swapsScreens.toggle()
         case .preferences: showPreferences = true
         case .cheats: showCheats = true
+        case .controllerButtons: showControllerButtons = true
         case .manual: showManual = true
         case .touchControls:
             showControlSettings = true
@@ -1481,6 +1489,11 @@ struct PlayerView: View {
         }
     }
 
+    /// The profile in use after Controller buttons closes: the game's own, or its console's.
+    private func applyMapping() {
+        session.input.mapping = mappings.active(for: game)
+    }
+
     private func applyControllerPreference() {
         let preferences = GamePreferences.read(game.id)
         session.setScreenEffect(preferences.screenEffect(for: game.system), for: game.system,
@@ -1624,7 +1637,7 @@ struct PlayerView: View {
         }
         // The controller's Menu button does two jobs here: a tap is Start, a hold opens this menu.
         pad.onRawMenu = { pressed in
-            if showRewind || showQuickRewind || showCheats || showManual { return }
+            if showRewind || showQuickRewind || showCheats || showManual || showControllerButtons { return }
             if showMenu {
                 if pressed { toggleMenu() }
                 return

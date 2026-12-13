@@ -18,7 +18,7 @@ run() {  # name, core, program, system folder with its BIOS (or empty)
     [[ $mode == plain ]] && flags=(--no-halfway)
     xcrun simctl spawn "$udid" "$PWD/$runner" --core "$cores/${core}_libretro.dylib" --content "$here/content/$program" \
       --kinp "$here/content/recording.kinp" --result "$out/$name-$mode.txt" --system-dir "$sys" --save-dir "$save" \
-      --timeout 600 ${flags[@]+"${flags[@]}"} > "$out/$name-$mode.log" 2>&1
+      -o kestrel_seed=1 --timeout 600 ${flags[@]+"${flags[@]}"} > "$out/$name-$mode.log" 2>&1
     if [[ ! -s $out/$name-$mode.txt ]] || grep -q '^error:' "$out/$name-$mode.txt"; then
       echo "::error::$name ($mode) failed"; tail -20 "$out/$name-$mode.log"; status=1
     fi

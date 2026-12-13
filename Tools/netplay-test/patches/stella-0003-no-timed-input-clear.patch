@@ -1,0 +1,16 @@
+diff --git a/src/emucore/EventHandler.cxx b/src/emucore/EventHandler.cxx
+--- a/src/emucore/EventHandler.cxx
++++ b/src/emucore/EventHandler.cxx
+@@ -139,8 +139,12 @@
+   // Reset events almost immediately after starting emulation mode
+   // We wait a little while (0.5s), since 'hold' events may be present,
+   // and we want time for the ROM to process them
++#ifndef __LIB_RETRO__
++  // Kestrel Lab: not in the libretro core. The frontend sets every input each frame, and this clear came from a
++  // timer thread half a second of real time later, landing on a different frame on each machine (online play).
+   if(state == EventHandlerState::EMULATION)
+     myOSystem.timer().setTimeout([&ev = myEvent] { ev.clear(); }, 500);
++#endif
+   // Toggle 7800 mode
+   set7800Mode();
+ }

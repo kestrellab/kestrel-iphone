@@ -10,7 +10,7 @@ out=$(cd "$out" && pwd)
 status=0
 run() {  # name, core, program, system folder with its BIOS (or empty)
   local name=$1 core=$2 program=$3 bios=$4
-  for mode in halfway plain; do
+  for mode in halfway plain again; do
     local sys save
     sys=$(mktemp -d) save=$(mktemp -d)
     [[ -n $bios ]] && cp "$here/content/$bios" "$sys/"
@@ -31,6 +31,8 @@ run() {  # name, core, program, system folder with its BIOS (or empty)
     echo "$name: the runs differ after the halfway save and load (first differing line below)"
     diff <(tail -n +2 "$out/$name-halfway.txt") <(tail -n +2 "$out/$name-plain.txt") | head -4
   fi
+  if cmp -s "$out/$name-halfway.txt" "$out/$name-again.txt"; then echo "$name: a second halfway run gave the same"
+  else echo "::error::$name: a second halfway run differs"; status=1; fi
   head -3 "$out/$name-halfway.txt"
 }
 run atari2600 stella atari2600/stir.a26 ""

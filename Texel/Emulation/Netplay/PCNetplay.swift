@@ -63,9 +63,10 @@ final class PCNetplay {
     /// (Tools/build_core_classic.sh, build_core_mgba.sh, and build_core_extra.sh on the cores branches) and on the PC
     /// (cores/build-core.sh, build-core-more.sh), and which the PC plays online (EmulatorSession.SupportsNetplay). A
     /// save state from one loads on the other and both run the same frames. The Atari 2600, ColecoVision, Intellivision and
-    /// Atari 5200 were checked to run the same frames on all three apps (Tools/netplay-test). Left out: the PlayStation
-    /// and DS (the PC runs their recompilers, the phone their interpreters) and Pokémon mini (its BIOS may differ). MSX
-    /// plays with joypads only (rooms carry no keyboard), on blueMSX with patches bluemsx-0001 to 0004, which make its
+    /// Atari 5200 were checked to run the same frames on all three apps (Tools/netplay-test). Left out: the
+    /// DS (the PC runs its recompiler, the phone its interpreter) and Pokémon mini (its BIOS may differ). PlayStation rooms
+    /// run the interpreter and the core's BIOS on every device (roomOptions), are checked by memory, and carry the memory card. MSX
+    /// plays with joypads only (rooms carry no keyboard), on blueMSX with patches bluemsx-0001 to 0006, which make its
     /// states the same on every device (also checked with Tools/netplay-test).
     static let crossPlayCores: [GameSystem: LibretroCore.Kind] = [
         .nes: .mesen, .snes: .mesens, .genesis: .clownmdemu,
@@ -73,7 +74,7 @@ final class PCNetplay {
         .sg1000: .gearsystem, .masterSystem: .gearsystem, .gameGear: .gearsystem,
         .pcEngine: .pceFast, .ngp: .ngp, .wonderSwan: .wswan, .lynx: .handy, .virtualBoy: .vb, .atari7800: .prosystem,
         .atari2600: .stella, .colecoVision: .gearcoleco, .intellivision: .freeintv, .atari5200: .a5200,
-        .msx: .blueMSX,
+        .msx: .blueMSX, .ps1: .pcsx,
     ]
 
     /// Each room core's build (kestrel-android docs/online-cores.md, section 1), the same text on Android and Windows:
@@ -96,10 +97,17 @@ final class PCNetplay {
         .freeintv: "freeintv_libretro@23fdc033+k1:interp",
         .a5200: "a5200_libretro@40c6f2f1+k1:interp",
         .blueMSX: "bluemsx_libretro@75de53a3+k1:interp",
+        .pcsx: "pcsx_rearmed_libretro@7b0e8f8f+k1:interp",
+    ]
+
+    /// Options every player's game runs with in a room of this console, whatever each player chose: PlayStation on the
+    /// interpreter and the core's own BIOS (kestrel-android docs/online-cores.md, section 6), so no BIOS file has to match.
+    static let roomOptions: [GameSystem: [String: String]] = [
+        .ps1: ["pcsx_rearmed_drc": "disabled", "pcsx_rearmed_bios": "HLE"],
     ]
 
     /// Consoles first played online in welcome version 2: a host that names no build is an older app, with other cores.
-    private static let needsBuild: Set<GameSystem> = [.atari2600, .colecoVision, .intellivision, .atari5200, .msx]
+    private static let needsBuild: Set<GameSystem> = [.atari2600, .colecoVision, .intellivision, .atari5200, .msx, .ps1]
 
     static func supports(_ game: Game, file: URL?) -> Bool {
         guard !game.isDemo, let wanted = crossPlayCores[game.system], !isDisc(game, file: file) else { return false }
@@ -107,9 +115,13 @@ final class PCNetplay {
     }
 
     /// PC Engine CDs: the PC knows them by their .cue sheet alone, and they need a System Card, so only HuCards are played.
+    /// A PlayStation game of several discs (.m3u) has no shared key yet.
     private static func isDisc(_ game: Game, file: URL?) -> Bool {
-        guard game.system == .pcEngine, let file else { return false }
-        return ["cue", "chd", "ccd", "iso", "m3u", "toc"].contains(file.pathExtension.lowercased())
+        guard let file else { return false }
+        let ext = file.pathExtension.lowercased()
+        if game.system == .ps1 { return ext == "m3u" }
+        guard game.system == .pcEngine else { return false }
+        return ["cue", "chd", "ccd", "iso", "m3u", "toc"].contains(ext)
     }
 
     static func unsupportedReason(_ game: Game, file: URL?) -> String {
@@ -407,6 +419,7 @@ final class PCNetplay {
 
     /// Cached per game, file size and date.
     static func identity(of file: URL, cacheKey: String) throws -> Identity {
+        if file.pathExtension.lowercased() == "cue" { return try discIdentity(cue: file, cacheKey: cacheKey) }
         let values = try file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         let size = Int64(values.fileSize ?? 0)
         let stamp = "\(size):\(Int(values.contentModificationDate?.timeIntervalSince1970 ?? 0))"
@@ -442,6 +455,39 @@ final class PCNetplay {
         }
         UserDefaults.standard.set(stamp + "=" + (identity.sha256 ?? "") + "|" + (identity.contentKey ?? ""), forKey: key)
         return identity
+    }
+
+    /// A disc of several files (kestrel-android docs/online-cores.md, "A disc of several files"): "disc:<SHA-256>:<total
+    /// size>", the lower-case hex SHA-256 of each track file's own key and a line feed, in the order of the .cue, a file
+    /// named twice counted once; the sizes added up. File names don't count.
+    static func discIdentity(cue: URL, cacheKey: String) throws -> Identity {
+        let data = try Data(contentsOf: cue)
+        let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+        var names: [String] = []
+        for raw in text.split(whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard line.count > 5, line.prefix(5).uppercased() == "FILE " else { continue }
+            let rest = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            let name: String
+            if rest.hasPrefix("\""), let close = rest.dropFirst().firstIndex(of: "\"") {
+                name = String(rest[rest.index(after: rest.startIndex)..<close])
+            } else {
+                name = String(rest.split(separator: " ", maxSplits: 1).first ?? "")
+            }
+            if !name.isEmpty && !names.contains(name) { names.append(name) }
+        }
+        guard !names.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+        var keys = ""
+        var total: Int64 = 0
+        for name in names {
+            let track = cue.deletingLastPathComponent().appendingPathComponent(name)
+            let part = try identity(of: track, cacheKey: cacheKey + "/" + name)
+            guard let key = part.contentKey else { throw CocoaError(.fileReadCorruptFile) }
+            keys += key + "\n"
+            total += part.size
+        }
+        let digest = SHA256.hash(data: Data(keys.utf8)).map { String(format: "%02x", $0) }.joined()
+        return Identity(sha256: nil, contentKey: "disc:" + digest + ":" + String(total), size: total)
     }
 }
 

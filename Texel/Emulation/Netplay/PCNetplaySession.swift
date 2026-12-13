@@ -64,6 +64,8 @@ protocol PCNetplayHost: AnyObject {
     /// This phone's Player 1 controls: libretro joypad bits and the two sticks.
     func pcNetplayLocalInput() -> NetInput
     var pcNetplayFps: Double { get }
+    /// The console's main memory (RETRO_MEMORY_SYSTEM_RAM), empty when the core gives none: the memory check.
+    func pcNetplayMemory() -> UnsafeRawBufferPointer
 }
 
 // MARK: The lobby
@@ -212,8 +214,11 @@ final class PCNetplaySession: @unchecked Sendable {
     private static let kindProbe: UInt8 = 1, kindProbeAck: UInt8 = 2, kindInputs: UInt8 = 3, kindReliable: UInt8 = 4,
         kindAck: UInt8 = 5, kindPing: UInt8 = 6, kindPong: UInt8 = 7
     private static let msgHello: UInt8 = 10, msgBegin: UInt8 = 12, msgChunk: UInt8 = 13, msgReady: UInt8 = 14, msgGo: UInt8 = 15,
-        msgCheck: UInt8 = 16, msgResync: UInt8 = 17, msgLeave: UInt8 = 18
+        msgCheck: UInt8 = 16, msgResync: UInt8 = 17, msgLeave: UInt8 = 18, msgMemory: UInt8 = 21
     private static let chunkSize = 1000, checkEvery = 300
+    /// Consoles checked by their memory (message 21) and never by their state (message 16): their states differ between
+    /// devices while their games don't (kestrel-android docs/online-cores.md, "21 memory, exactly").
+    private static let memoryChecked: Set<String> = ["ps1", "intellivision"]
 
     let isHost: Bool
     let code: String
@@ -260,6 +265,10 @@ final class PCNetplaySession: @unchecked Sendable {
 
     // Syncing: the host wants its state taken; a joiner has a state to load; fingerprints to compare.
     private var wantState = false, syncing = false
+    /// The memory check: the SHA-1 of each frame's piece of memory, 120 pieces to a check; the last frame taken.
+    private var memoryHash = Insecure.SHA1()
+    private var memoryTaken = -1
+    private var checksMemory: Bool { game.map { Self.memoryChecked.contains($0.system) } ?? false }
     private var pendingState: [UInt8]?
     private var chunks: [Int: [UInt8]]?
     private var chunkCount = 0, stateLength = 0
@@ -776,7 +785,8 @@ final class PCNetplaySession: @unchecked Sendable {
             resetInputs(delay: newDelay, mask: mask)
             syncing = false
             notice(String(format: "Playing with %@ · you're Player %d".localized, others().joined(separator: ", "), localSlot + 1))
-        case Self.msgCheck where !isHost && body.count >= 16:
+        case Self.msgCheck where !isHost && body.count >= 16 && !checksMemory,
+             Self.msgMemory where !isHost && body.count >= 16 && checksMemory:
             guard PCBytes.int32(body, 0) == generation else { break }
             let at = Int(PCBytes.int32(body, 4))
             hostChecks[at] = Array(body[8..<16])
@@ -829,6 +839,8 @@ final class PCNetplaySession: @unchecked Sendable {
         }
         localChecks.removeAll()
         hostChecks.removeAll()
+        memoryHash = Insecure.SHA1()
+        memoryTaken = -1
         // A long send isn't counted against the players once the game goes on.
         stalledSince = nil
         stallNoticed = false
@@ -955,7 +967,9 @@ final class PCNetplaySession: @unchecked Sendable {
             defer { lock.unlock() }
             if !active { return true }
             if syncing { return stalled() }
-            if frame > 0 && frame % Self.checkEvery == 0 && activeMask != 1 && localChecks[frame] == nil { checkAt = frame }
+            if frame > 0 && frame % Self.checkEvery == 0 && activeMask != 1 && !checksMemory && localChecks[frame] == nil {
+                checkAt = frame
+            }
         }
         // A fingerprint of the game every few seconds, to find drift.
         let fingerprint = checkAt >= 0 ? host.pcNetplaySerialize() : nil
@@ -966,7 +980,7 @@ final class PCNetplaySession: @unchecked Sendable {
         if checkAt == frame, let fingerprint {
             let hash = Array(Insecure.SHA1.hash(data: fingerprint).prefix(8))
             localChecks[frame] = hash
-            if isHost { sendCheck(frame, hash) } else { compare(frame) }
+            if isHost { sendCheck(frame, hash, kind: Self.msgCheck) } else { compare(frame) }
         }
         // This phone's buttons for `delay` frames from now (once per frame).
         if nextLocal <= frame + delay {
@@ -998,6 +1012,7 @@ final class PCNetplaySession: @unchecked Sendable {
             stalledSince = nil
             stallNoticed = false
         }
+        if checksMemory && activeMask != 1 && memoryTaken != frame { takeMemory(host) }
         return true
     }
 
@@ -1119,9 +1134,28 @@ final class PCNetplaySession: @unchecked Sendable {
         if isHost { confirm() }
     }
 
-    private func sendCheck(_ at: Int, _ hash: [UInt8]) {
+    /// Just before frame f runs: piece f mod 120 of the console's memory (bytes size*p/120 up to size*(p+1)/120) goes
+    /// into the running SHA-1 as its own SHA-1; after piece 119 the first 8 bytes are the check for frame f + 1.
+    private func takeMemory(_ host: PCNetplayHost) {
+        memoryTaken = frame
+        let piece = frame % 120
+        let memory = host.pcNetplayMemory()
+        let size = Int64(memory.count)
+        let start = Int(size * Int64(piece) / 120), end = Int(size * Int64(piece + 1) / 120)
+        let digest = memory.isEmpty ? Insecure.SHA1.hash(data: Data())
+                                    : Insecure.SHA1.hash(data: UnsafeRawBufferPointer(rebasing: memory[start..<end]))
+        memoryHash.update(data: Data(digest))
+        guard piece == 119 else { return }
+        let hash = Array(memoryHash.finalize().prefix(8))
+        memoryHash = Insecure.SHA1()
+        let at = frame + 1
+        localChecks[at] = hash
+        if isHost { sendCheck(at, hash, kind: Self.msgMemory) } else { compare(at) }
+    }
+
+    private func sendCheck(_ at: Int, _ hash: [UInt8], kind: UInt8) {
         var message = [UInt8](repeating: 0, count: 9)
-        message[0] = Self.msgCheck
+        message[0] = kind
         PCBytes.put(generation, into: &message, at: 1)
         PCBytes.put(Int32(truncatingIfNeeded: at), into: &message, at: 5)
         message += hash

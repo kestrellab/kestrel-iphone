@@ -968,6 +968,7 @@ final class EmulatorSession {
             // Joining a PC's room: exactly the host's core options, and the core's own defaults for the rest, as the PC
             // runs them (it sends every option it sets).
             if let pcRoom, pcJoiner { overrides = pcRoom.hostOptions }
+            if pcRoom != nil, let forced = PCNetplay.roomOptions[game.system] { overrides.merge(forced) { _, room in room } }
             LibretroHost.prepare(for: kind, overrides: overrides, netplay: match != nil || pcJoiner, exactOptions: pcJoiner)
             // Controller rumble: the core is offered the rumble interface only when it is on for this game.
             ControllerRumble.shared.begin(on: ControllerRumble.isOn(for: gamePreferences))
@@ -2613,9 +2614,45 @@ extension EmulatorSession: NetplayHost {
 // MARK: Online play with a PC
 
 extension EmulatorSession: PCNetplayHost {
-    func pcNetplaySerialize() -> Data? { netplaySaveState() }
+    /// A PlayStation room's state carries the memory card, which PCSX ReARMed's states leave out: the core's state, the
+    /// card as it is, then the card's length as a little-endian UInt32 (kestrel-android docs/online-cores.md, section 5).
+    private var pcSendsCard: Bool { input.system == .ps1 }
 
-    func pcNetplayUnserialize(_ state: Data) -> Bool {
+    func pcNetplaySerialize() -> Data? {
+        guard var state = netplaySaveState() else { return nil }
+        if pcSendsCard, let core {
+            let size = core.getMemorySize(0)
+            if size > 0, let card = core.getMemoryData(0) { state.append(Data(bytes: card, count: size)) }
+            var length = UInt32(max(0, size)).littleEndian
+            state.append(Data(bytes: &length, count: 4))
+        }
+        return state
+    }
+
+    /// Splits the card off a PlayStation room's state and puts it in the core's save memory; nil when the length doesn't
+    /// fit or isn't the core's own card size, and the state is then refused. A guest's card is never written to disk
+    /// (its battery saves are off).
+    private func pcTakeCard(_ state: Data) -> Data? {
+        guard pcSendsCard else { return state }
+        guard let core, state.count >= 4 else { return nil }
+        let bytes = [UInt8](state.suffix(4))
+        let length = Int(UInt32(bytes[0]) | UInt32(bytes[1]) << 8 | UInt32(bytes[2]) << 16 | UInt32(bytes[3]) << 24)
+        guard length <= state.count - 4, length == core.getMemorySize(0) else { return nil }
+        let cardStart = state.startIndex + state.count - 4 - length
+        if length > 0 {
+            guard let pointer = core.getMemoryData(0) else { return nil }
+            state[cardStart..<(cardStart + length)].copyBytes(to: pointer.assumingMemoryBound(to: UInt8.self), count: length)
+        }
+        return state[state.startIndex..<cardStart]
+    }
+
+    func pcNetplayMemory() -> UnsafeRawBufferPointer {
+        guard let core, let pointer = core.getMemoryData(2) else { return UnsafeRawBufferPointer(start: nil, count: 0) }
+        return UnsafeRawBufferPointer(start: UnsafeRawPointer(pointer), count: max(0, core.getMemorySize(2)))
+    }
+
+    func pcNetplayUnserialize(_ room: Data) -> Bool {
+        guard let state = pcTakeCard(room) else { return false }
         // The first state the room's game takes: loaded, one frame run, loaded again, as the PC does (its
         // EmulatorSession's INetplayGame.Unserialize), so the little a core keeps out of its states (sound timing)
         // comes from the room's game and not from a game that has only just started.
@@ -2628,6 +2665,8 @@ extension EmulatorSession: PCNetplayHost {
                 core.run()
                 presentFrame = true
                 mutesAudio = false
+                // The frame may have touched the card: the room's goes back before the second load.
+                _ = pcTakeCard(room)
             }
         }
         return netplayLoadState(state)

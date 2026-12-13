@@ -15,6 +15,10 @@ final class LibraryStore {
     @ObservationIgnored private var requestedGridArt: Set<Game.ID> = []
     @ObservationIgnored private var pendingGridArt: [Game.ID] = []
     @ObservationIgnored private var factsTask: Task<Void, Never>?
+    /// Each Switch game's own title and icon (`SwitchGameInfo`), read by the engine once and kept on disk.
+    @ObservationIgnored let switchInfo: SwitchGameInfoLoader
+    @ObservationIgnored private var requestedSwitchArt: Set<Game.ID> = []
+    @ObservationIgnored private var pendingSwitchArt: [Game.ID] = []
 
     var gamesDirectory: URL {
         let url = documents.appendingPathComponent(".Library", isDirectory: true)
@@ -32,9 +36,12 @@ final class LibraryStore {
         return support.appendingPathComponent("collections.json")
     }
 
-    init(documents: URL = LibraryStore.defaultDocuments, support: URL = LibraryStore.defaultSupport) {
+    init(documents: URL = LibraryStore.defaultDocuments, support: URL = LibraryStore.defaultSupport,
+         switchInfoReader: SwitchGameInfoReading = SwitchEngineGameInfo()) {
         self.documents = documents
         self.support = support
+        switchInfo = SwitchGameInfoLoader(directory: support.appendingPathComponent("SwitchGameInfo", isDirectory: true),
+                                          reader: switchInfoReader)
         // Libraries from before the Games folder kept one folder per game in Documents/Games, which Files showed as
         // a list of codes. They move (a rename, no copying) to the hidden .Library; Games is then rebuilt by console.
         let old = documents.appendingPathComponent("Games", isDirectory: true)
@@ -162,6 +169,7 @@ final class LibraryStore {
 
     func delete(_ game: Game) {
         CoverFiles.removeAll(for: game.id)
+        switchInfo.remove(for: game.id)
         if !game.isDemo {
             try? fm.removeItem(at: gamesDirectory.appendingPathComponent(game.folder, isDirectory: true))
         }
@@ -361,10 +369,12 @@ final class LibraryStore {
     @MainActor
     @discardableResult
     func fetchArt(for game: Game) async -> Int {
+        let native = await switchGameInfo(for: game)?.title
         let art = await CoverArt.shared.fetchAll(
-            originalName: game.originalName ?? game.title, title: game.title, system: game.system)
+            originalName: game.originalName ?? game.title, title: game.title, system: game.system, nativeTitle: native)
         for (kind, data) in art { setArt(data, kind: kind, for: game.id) }
-        let own = packageArt(for: game).filter { art[$0.key] == nil && !CoverFiles.has($0.key, for: game.id) }
+        let own = packageArt(for: game).filter { art[$0.key] == nil && !CoverFiles.has($0.key, for: game.id)
+            && !iconWouldHidePortrait($0.key, game: game, fetched: art) }
         for (kind, data) in own { setArt(data, kind: kind, for: game.id) }
         return art.count + own.count
     }
@@ -378,8 +388,10 @@ final class LibraryStore {
     func resetArt(for entry: Game) async -> ResetOutcome {
         guard let game = games.first(where: { $0.id == entry.id }) else { return .noneFound }
         let probe = ArtProbe()
+        let native = await switchGameInfo(for: game)?.title
         let art = await CoverArt.$probe.withValue(probe) {
-            await CoverArt.shared.fetchAll(originalName: game.originalName ?? game.title, title: game.title, system: game.system)
+            await CoverArt.shared.fetchAll(originalName: game.originalName ?? game.title, title: game.title, system: game.system,
+                                           nativeTitle: native)
         }
         let problems = probe.problems
         if art.isEmpty, !problems.isEmpty {
@@ -392,16 +404,81 @@ final class LibraryStore {
             $0.customArt = nil
         }
         var found = art
-        for (kind, data) in packageArt(for: game) where found[kind] == nil { found[kind] = data }
+        for (kind, data) in packageArt(for: game) where found[kind] == nil
+            && !iconWouldHidePortrait(kind, game: game, fetched: found) { found[kind] = data }
         for (kind, data) in found { setArt(data, kind: kind, for: game.id) }
         return found.isEmpty ? .noneFound : .found(found.count)
     }
 
     /// Artwork inside the game's own files, used for the kinds no catalog has: a Vita game's icon and LiveArea
-    /// background. Box scans for most Vita games aren't in any database.
+    /// background, and a Switch game's icon (once `switchGameInfo` has read it). Box scans for most Vita games
+    /// aren't in any database, and none for the Switch are.
     func packageArt(for game: Game) -> [ArtKind: Data] {
-        guard game.system == .vita, !game.isDemo, !ScreenshotMode.isOn else { return [:] }
-        return VitaContent.packageArt(for: fileURL(for: game))
+        guard !game.isDemo, !ScreenshotMode.isOn else { return [:] }
+        switch game.system {
+        case .vita: return VitaContent.packageArt(for: fileURL(for: game))
+        case .nintendoSwitch: return switchInfo.cached(for: game.id)?.packageArt ?? [:]
+        default: return [:]
+        }
+    }
+
+    /// A Switch game's square icon fills the box slot only when there is no portrait art. The console grid shows the
+    /// box first, so the icon would otherwise hide SteamGridDB's tall cover behind a letterboxed square.
+    func iconWouldHidePortrait(_ kind: ArtKind, game: Game, fetched: [ArtKind: Data]) -> Bool {
+        game.system == .nintendoSwitch && kind == .box && (fetched[.portrait] != nil || CoverFiles.has(.portrait, for: game.id))
+    }
+
+    /// A Switch game's own title and icon, read by the engine the first time (off the main thread, one game at a
+    /// time, never while a Switch game runs). Nil for other consoles, while a game runs, and quietly when there are no
+    /// Switch keys or the file can't be read.
+    func switchGameInfo(for game: Game) async -> SwitchGameInfo? {
+        guard case .info(let info) = await switchGameInfoOutcome(for: game) else { return nil }
+        return info
+    }
+
+    /// A Switch game's information if it was already read (and is still current), without asking the engine.
+    func cachedSwitchGameInfo(for game: Game) -> SwitchGameInfo? {
+        guard game.system == .nintendoSwitch, !game.isDemo, !ScreenshotMode.isOn else { return nil }
+        return switchInfo.cached(for: game.id)
+    }
+
+    private func switchGameInfoOutcome(for game: Game) async -> SwitchGameInfoLoader.Outcome {
+        guard game.system == .nintendoSwitch, !game.isDemo, !ScreenshotMode.isOn else { return .none }
+        return await switchInfo.load(fileURL(for: game), id: game.id)
+    }
+
+    /// The title to look a game up by in the artwork catalogs: a Switch game's own title once known, else its name.
+    func catalogTitle(for game: Game) -> String {
+        guard game.system == .nintendoSwitch, let info = switchInfo.cached(for: game.id) else { return game.title }
+        return info.title
+    }
+
+    /// Switch games in the library without a box picture: their icon and catalog art, fetched in the background one
+    /// game at a time. Each game is tried once per session (again after a game was running at the time). With no
+    /// argument, every such game in the library.
+    @MainActor
+    func prepareSwitchArt(for candidates: [Game]? = nil) {
+        let wanted = (candidates ?? games).filter {
+            $0.system == .nintendoSwitch && !$0.isDemo && !requestedSwitchArt.contains($0.id) && !CoverFiles.has(.box, for: $0.id)
+        }
+        guard !wanted.isEmpty, !ScreenshotMode.isOn else { return }
+        requestedSwitchArt.formUnion(wanted.map(\.id))
+        pendingSwitchArt.append(contentsOf: wanted.map(\.id))
+        guard pendingSwitchArt.count == wanted.count else { return }
+        Task {
+            while let id = pendingSwitchArt.first {
+                if let current = games.first(where: { $0.id == id }) {
+                    if case .busy = await switchGameInfoOutcome(for: current) {
+                        // A game is running: stop here, and let a later pass try these again.
+                        pendingSwitchArt.forEach { requestedSwitchArt.remove($0) }
+                        pendingSwitchArt.removeAll()
+                        return
+                    }
+                    _ = await fetchMissingArt(for: current)
+                }
+                pendingSwitchArt.removeFirst()
+            }
+        }
     }
 
     /// For a tile of a console's own box shape: looks for art the same way round when its scan isn't (an upright scan in
@@ -416,6 +493,8 @@ final class LibraryStore {
     /// Visible mixed-library tiles share one serial queue. A missing catalog match is tried once per session.
     @MainActor
     func prepareGridArt(for game: Game, preferring kind: ArtKind) {
+        // A Switch game without art gets its own icon first (and then catalog art by its own title).
+        if game.system == .nintendoSwitch, !CoverFiles.has(.box, for: game.id) { prepareSwitchArt(for: [game]) }
         guard kind == .wide || kind == .portrait, !game.isDemo, game.coverUpdatedAt != nil,
               !requestedGridArt.contains(game.id), !CoverFiles.has(kind, for: game.id),
               SteamGridDB.key != nil else { return }
@@ -438,8 +517,9 @@ final class LibraryStore {
         guard let game = games.first(where: { $0.id == entry.id }) else { return 0 }
         let missing = kinds.filter { !CoverFiles.has($0, for: game.id) }
         guard !missing.isEmpty else { return 0 }
-        let art = await CoverArt.shared.fetchAll(originalName: game.originalName ?? game.title,
-                                                title: game.title, system: game.system, kinds: missing)
+        let native = await switchGameInfo(for: game)?.title
+        let art = await CoverArt.shared.fetchAll(originalName: game.originalName ?? game.title, title: game.title,
+                                                system: game.system, nativeTitle: native, kinds: missing)
         return applyFetched(art, to: game, kinds: missing, replacing: false)
     }
 
@@ -457,7 +537,7 @@ final class LibraryStore {
         }
         var additions = art.filter { kinds.contains($0.key) && open($0.key) }
         for (kind, data) in packageArt(for: game) where kinds.contains(kind) && additions[kind] == nil
-            && !CoverFiles.has(kind, for: game.id) && open(kind) {
+            && !CoverFiles.has(kind, for: game.id) && open(kind) && !iconWouldHidePortrait(kind, game: game, fetched: additions) {
             additions[kind] = data
         }
         for (kind, data) in additions { setArt(data, kind: kind, for: game.id) }
@@ -519,6 +599,8 @@ final class LibraryStore {
     private struct ArtJob: Sendable {
         let game: Game
         let kinds: Set<ArtKind>
+        /// A Switch game's own title, when it was already read (`cachedSwitchGameInfo`).
+        var nativeTitle: String? = nil
     }
 
     private struct ArtOutcome: Sendable {
@@ -536,10 +618,10 @@ final class LibraryStore {
             switch mode {
             case .missing:
                 let kinds = Set<ArtKind>([.box, .wide, .portrait]).filter { !CoverFiles.has($0, for: game.id) }
-                return kinds.isEmpty ? nil : ArtJob(game: game, kinds: kinds)
+                return kinds.isEmpty ? nil : ArtJob(game: game, kinds: kinds, nativeTitle: cachedSwitchGameInfo(for: game)?.title)
             case .all:
                 let kinds = Set(ArtKind.allCases).filter { !custom.contains($0.rawValue) }
-                return kinds.isEmpty ? nil : ArtJob(game: game, kinds: kinds)
+                return kinds.isEmpty ? nil : ArtJob(game: game, kinds: kinds, nativeTitle: cachedSwitchGameInfo(for: game)?.title)
             }
         }
         guard !jobs.isEmpty else {
@@ -557,7 +639,8 @@ final class LibraryStore {
                     let art = await CoverArt.$probe.withValue(probe) {
                         await CoverArt.withTimeout(LibraryStore.artTimeLimit) {
                             await CoverArt.shared.fetchAll(originalName: job.game.originalName ?? job.game.title,
-                                                           title: job.game.title, system: job.game.system, kinds: job.kinds)
+                                                           title: job.game.title, system: job.game.system,
+                                                           nativeTitle: job.nativeTitle, kinds: job.kinds)
                         }
                     }
                     return ArtOutcome(job: job, art: art ?? [:], timedOut: art == nil, problems: probe.problems)

@@ -214,6 +214,11 @@ struct RootView: View {
                 builtHome = true
                 builtGrid = true
             }
+            // Switch games already in the library without a cover: their own icon, in the background, one at a time.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(4))
+                library.prepareSwitchArt()
+            }
             // Once per build, after an update: everything Kestrel Lab adds (WhatsNewSheet, list in WhatsNewList.swift).
             var screenshots = false
             #if DEBUG

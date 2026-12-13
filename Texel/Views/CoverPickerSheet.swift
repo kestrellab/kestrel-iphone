@@ -244,7 +244,7 @@ struct CoverPickerSheet: View {
     private func load(_ requested: ArtKind) async {
         guard choices[requested] == nil else { return }
         let options = await CoverArt.shared.options(for: requested, originalName: game.originalName ?? game.title,
-                                                    title: game.title, system: game.system)
+                                                    title: library.catalogTitle(for: game), system: game.system)
         guard !Task.isCancelled else { return }
         choices[requested] = options
     }

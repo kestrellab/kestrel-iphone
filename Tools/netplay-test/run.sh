@@ -8,6 +8,9 @@ udid=$1 cores=$(cd "$2" && pwd) runner=$3 out=$4
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 status=0
+# The lines to compare: the memory hash where the core gives one, else the state hash (FreeIntv writes pointers into its
+# states, so its state hashes differ between processes).
+lines() { tail -n +2 "$1" | awk '{print $1, ($3 != "-" ? $3 : $2)}'; }
 run() {  # name, core, program, system files (space-separated, or empty), extra runner flags
   local name=$1 core=$2 program=$3 bios=$4 extra=${5:-}
   for mode in halfway plain again; do
@@ -26,13 +29,13 @@ run() {  # name, core, program, system files (space-separated, or empty), extra 
     fi
     rm -rf "$sys" "$save"
   done
-  if cmp -s <(tail -n +2 "$out/$name-halfway.txt") <(tail -n +2 "$out/$name-plain.txt"); then
+  if cmp -s <(lines "$out/$name-halfway.txt") <(lines "$out/$name-plain.txt"); then
     echo "$name: the halfway save and load changed nothing"
   else
     echo "$name: the runs differ after the halfway save and load (first differing line below)"
-    diff <(tail -n +2 "$out/$name-halfway.txt") <(tail -n +2 "$out/$name-plain.txt") | head -4
+    diff <(lines "$out/$name-halfway.txt") <(lines "$out/$name-plain.txt") | head -4
   fi
-  if cmp -s "$out/$name-halfway.txt" "$out/$name-again.txt"; then echo "$name: a second halfway run gave the same"
+  if cmp -s <(lines "$out/$name-halfway.txt") <(lines "$out/$name-again.txt"); then echo "$name: a second halfway run gave the same"
   else echo "::error::$name: a second halfway run differs"; status=1; fi
   head -3 "$out/$name-halfway.txt"
 }

@@ -27,8 +27,8 @@ jobs:
           xcodebuild -version
       - name: Build
         env:
-          SCRIPT: ${{ inputs.script || 'build_core_computers2.sh' }}
-          TARGET: ${{ inputs.target || 'all' }}
+          SCRIPT: ${{ inputs.script || 'build_core_extra.sh' }}
+          TARGET: ${{ inputs.target || 'bluemsx' }}
         run: |
           set -euo pipefail
           case "$SCRIPT" in *[!A-Za-z0-9_.-]*) echo "bad script name"; exit 1 ;; esac

@@ -1,0 +1,125 @@
+diff --git a/src/environment.rs b/src/environment.rs
+index a3b7c8c4..f9c426c7 100644
+--- a/src/environment.rs
++++ b/src/environment.rs
+@@ -457,7 +457,7 @@ impl Environment {
+ 
+             Some(Box::new(window::Window::new(
+                 &format!(
+-                    "{} (iDared 32bit {}{}{})",
++                    "{} (Kestrel Lab {}{}{})",
+                     bundle.display_name(),
+                     super::branding(),
+                     if super::branding().is_empty() {
+@@ -861,7 +861,7 @@ impl Environment {
+         assert!(!options.headless);
+         let mut window = Some(Box::new(window::Window::new(
+             &format!(
+-                "iDared 32bit {}{}{}",
++                "Kestrel Lab {}{}{}",
+                 super::branding(),
+                 if super::branding().is_empty() {
+                     ""
+diff --git a/src/environment/app_picker.rs b/src/environment/app_picker.rs
+index 9448f715..2816fd59 100644
+--- a/src/environment/app_picker.rs
++++ b/src/environment/app_picker.rs
+@@ -756,7 +756,7 @@ fn app_picker_inner(
+         let mut font_size: CGFloat = 12.0;
+         let mut font: id = msg_class![env; UIFont systemFontOfSize:font_size];
+         let full_text = format!(
+-            "iDared 32bit {}{}{}",
++            "Kestrel Lab {}{}{}",
+             crate::branding(),
+             if crate::branding().is_empty() {
+                 ""
+diff --git a/src/lib.rs b/src/lib.rs
+index aa1c144b..ea9f7ddb 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -106,8 +106,8 @@ pub extern "C" fn SDL_main(
+ 
+     // Empty args: brings up app picker.
+     match main([String::new()].into_iter()) {
+-        Ok(_) => echo!("iDared 32bit finished"),
+-        Err(e) => echo!("iDared 32bit errored: {e:?}"),
++        Ok(_) => echo!("Kestrel Lab (touchHLE) finished"),
++        Err(e) => echo!("Kestrel Lab (touchHLE) errored: {e:?}"),
+     }
+     0
+ }
+@@ -124,8 +124,8 @@ pub extern "C" fn SDL_main(
+ 
+     // Empty args: brings up app picker.
+     match main([String::new()].into_iter()) {
+-        Ok(_) => echo!("iDared 32bit finished"),
+-        Err(e) => echo!("iDared 32bit errored: {e:?}"),
++        Ok(_) => echo!("Kestrel Lab (touchHLE) finished"),
++        Err(e) => echo!("Kestrel Lab (touchHLE) errored: {e:?}"),
+     }
+     0
+ }
+@@ -155,7 +155,7 @@ pub fn main<T: Iterator<Item = String>>(mut args: T) -> Result<(), String> {
+     install_panic_hook();
+ 
+     echo!(
+-        "iDared 32bit {}{}{} — https://idared32bit-emu.com/",
++        "Kestrel Lab (touchHLE as iDared 32bit ships it, https://idared32bit-emu.com/) {}{}{}",
+         branding(),
+         if branding().is_empty() { "" } else { " " },
+         VERSION,
+@@ -174,7 +174,7 @@ pub fn main<T: Iterator<Item = String>>(mut args: T) -> Result<(), String> {
+ 
+     {
+         let base_path = paths::user_data_base_path();
+-        log!("Base path for iDared 32bit files: {}", base_path.display());
++        log!("Base path for touchHLE files: {}", base_path.display());
+         paths::migrate_old_names();
+         paths::prepopulate_user_data_dir();
+     }
+diff --git a/src/log.rs b/src/log.rs
+index 30d51fe7..9f67f17c 100644
+--- a/src/log.rs
++++ b/src/log.rs
+@@ -22,7 +22,7 @@ use std::sync::LazyLock;
+ /// the log.
+ pub fn module_name(path: &'static str) -> &'static str {
+     match path {
+-        "touchHLE" => "iDared 32bit",
++        "touchHLE" => "touchHLE",
+         _ => path.strip_prefix("touchHLE::").unwrap_or(path),
+     }
+ }
+@@ -158,7 +158,7 @@ fn test_module_name() {
+         module_name("touchHLE::frameworks::uikit"),
+         "frameworks::uikit"
+     );
+-    assert_eq!(module_name("touchHLE"), "iDared 32bit");
++    assert_eq!(module_name("touchHLE"), "touchHLE");
+     assert_eq!(module_name("other_crate::thing"), "other_crate::thing");
+     assert_eq!(module_name("touchHLE_version"), "touchHLE_version");
+ }
+diff --git a/src/window.rs b/src/window.rs
+index ce834f4f..7d212f45 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -2246,7 +2246,7 @@ pub fn show_error_messagebox(window: Option<&Window>, error_message: &str) {
+     // On iOS, the app picker shows it instead, with an OK button, so the
+     // game always returns there.
+     if cfg!(target_os = "ios") {
+-        let message = format!("iDared 32bit crashed: {error_message}");
++        let message = format!("Kestrel Lab (touchHLE) crashed: {error_message}");
+         *START_ERROR.lock().unwrap() = Some(message);
+         RETURN_TO_APP_PICKER_AFTER_ERROR.store(true, std::sync::atomic::Ordering::Relaxed);
+         return;
+@@ -2269,8 +2269,8 @@ pub fn show_error_messagebox(window: Option<&Window>, error_message: &str) {
+     let Ok(clicked_button) = messagebox::show_message_box(
+         messagebox::MessageBoxFlag::ERROR,
+         &mbox,
+-        "iDared 32bit crashed!",
+-        &format!("iDared 32bit crashed with the following error: {error_message}"),
++        "The old iPhone game stopped",
++        &format!("touchHLE stopped with this error: {error_message}"),
+         window.map(|win| &win.window),
+         None,
+     ) else {

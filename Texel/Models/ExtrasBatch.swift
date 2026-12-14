@@ -554,6 +554,8 @@ extension RomIdentifier {
         "bin777", "ptn777", "8xp", "8xk", "8xg", "dmy", "mrboom", "jnb", "craft", "2048",
         "ay", "gbs", "gym", "hes", "kss", "nsf", "nsfe", "sap", "spc", "vgm", "vgz",
         "ssd", "dsd", "dtf", "trn", "128", "bkd", "d77",
+        // Old iPhone games (touchHLE).
+        "ipa",
     ]
 
     static func extrasSystem(forExtension ext: String) -> GameSystem? {

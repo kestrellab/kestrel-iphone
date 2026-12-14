@@ -5,8 +5,12 @@ import ZIPFoundation
 enum ArchiveKind: String {
     case zip, sevenZip, tar, gzip, xz, bzip2, rar
 
+    static let wholeGameExtensions: Set<String> = ["ipa"]
+
     /// Identifies an archive by its magic bytes, falling back to the extension.
     static func detect(_ url: URL) -> ArchiveKind? {
+        // Games that are zip files themselves, kept whole: an old iPhone game's .ipa (touchHLE opens it as it is).
+        if Self.wholeGameExtensions.contains(url.pathExtension.lowercased()) { return nil }
         if let handle = try? FileHandle(forReadingFrom: url) {
             defer { try? handle.close() }
             let head = [UInt8]((try? handle.read(upToCount: 8)) ?? Data())

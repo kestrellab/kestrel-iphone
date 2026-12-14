@@ -46,6 +46,9 @@ struct ConsoleSave {
         Self(id: "switch", title: "Switch save", root: SwitchSaves.root, path: [.switchSave], singleFile: false),
         Self(id: "3ds-extdata", title: "Nintendo 3DS extra data", root: "System/Azahar/sdmc/Nintendo 3DS",
              path: [.hex(32), .hex(32), .literal("extdata"), .hex(8), .hex(8)], singleFile: false),
+        // Old iPhone games: touchHLE keeps each game's Documents and preferences in TouchHLE/Saves/<bundle id>, so the
+        // slot is "iphoneos-save/<bundle id>" on every device, whatever the .ipa is called.
+        Self(id: "iphoneos-save", title: "iPhone OS save", root: "TouchHLE/Saves", path: [.name], singleFile: false),
         Self(id: "3ds", title: "Nintendo 3DS save", root: "System/Azahar/sdmc/Nintendo 3DS",
              path: [.hex(32), .hex(32), .literal("title"), .oneOf(["00040000", "00040002", "0004000e"]), .hex(8), .literal("data")], singleFile: false)
     ]

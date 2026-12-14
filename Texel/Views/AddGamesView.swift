@@ -32,7 +32,7 @@ struct AddGamesView: View {
         }
         .fileImporter(
             isPresented: $showPicker,
-            allowedContentTypes: pickFolders ? [.folder] : [.data, .archive],
+            allowedContentTypes: pickFolders ? [.folder] : [.data, .archive, .applicationBundle],
             allowsMultipleSelection: true
         ) { result in
             if case .success(let urls) = result {

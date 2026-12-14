@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UIKit
+import ZIPFoundation
 
 /// A game that has been unpacked and identified but not yet added to the library.
 /// A Switch DLC's own title ID and the game it belongs to.
@@ -293,6 +294,12 @@ final class ImportSession {
 
     /// Walks a folder. A folder that is itself a game is kept as one unit and not looked into.
     private static func collect(in folder: URL, files: inout [URL], folders: inout [Unit]) {
+        // An old iPhone game unpacked (Game.app, or the Payload folder around it) is packed back into an .ipa, the one
+        // form touchHLE, sync and the other apps take.
+        if folder.pathExtension.lowercased() == "app" {
+            if let ipa = packIPA(folder) { files.append(ipa) }
+            return
+        }
         if let launch = RomIdentifier.launchFile(inGameFolder: folder) {
             folders.append(Unit(primary: launch, root: folder))
             return
@@ -310,6 +317,25 @@ final class ImportSession {
             } else {
                 files.append(item)
             }
+        }
+    }
+
+    /// Zips an .app folder as Payload/<name>.app into a temporary <name>.ipa. Nil when it isn't an iPhone app.
+    private static func packIPA(_ app: URL) -> URL? {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: app.appendingPathComponent("Info.plist").path) else { return nil }
+        let folder = fm.temporaryDirectory.appendingPathComponent("ipa-" + UUID().uuidString, isDirectory: true)
+        let payload = folder.appendingPathComponent("Payload", isDirectory: true)
+        do {
+            try fm.createDirectory(at: payload, withIntermediateDirectories: true)
+            try fm.copyItem(at: app, to: payload.appendingPathComponent(app.lastPathComponent, isDirectory: true))
+            let ipa = folder.appendingPathComponent(app.deletingPathExtension().lastPathComponent + ".ipa")
+            try fm.zipItem(at: payload, to: ipa, shouldKeepParent: true)
+            try? fm.removeItem(at: payload)
+            return ipa
+        } catch {
+            try? fm.removeItem(at: folder)
+            return nil
         }
     }
 

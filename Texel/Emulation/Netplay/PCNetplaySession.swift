@@ -245,6 +245,12 @@ final class PCNetplaySession: @unchecked Sendable {
     private var helloSent = false
     private var fps = 60.0
     private let gameKnown = GameKnown()
+    /// The host's welcome version (2 lets a joiner without its build wait for a second welcome).
+    private var welcomeVersion = 1
+    /// Set while a joiner that lacked the host's build waits for a second welcome (online-cores.md section 1).
+    private var awaitingWelcome = false
+    /// The host's second welcome, on the main thread.
+    var onSecondWelcome: ((PCNetplayGame) -> Void)?
     private var game: PCNetplayGame?
     private var localSlot = 0
     private var active = false
@@ -444,6 +450,22 @@ final class PCNetplaySession: @unchecked Sendable {
         dispose()
     }
 
+    /// Like `decline` with `can`, but stays in the room for the host's second welcome when the host allows it (its
+    /// welcome said version 2). False when it left instead.
+    func declineAndWait(_ why: String, can: [String]) async -> Bool {
+        let waits: Bool = lock.withLock {
+            awaitingWelcome = welcomeVersion >= 2
+            return awaitingWelcome
+        }
+        guard waits else {
+            await decline(why, can: can)
+            return false
+        }
+        let message: [String: Any] = ["kind": "no", "why": why, "code": "core", "can": can]
+        if let host = lock.withLock({ hostLobbyID }) { await lobby.signal(to: host, message) }
+        return true
+    }
+
     /// The joiner has the game open: sends its addresses to the host and starts connecting.
     func accept() {
         DispatchQueue.global(qos: .userInitiated).async { [self] in
@@ -567,11 +589,20 @@ final class PCNetplaySession: @unchecked Sendable {
             let slot = (data["slot"] as? NSNumber)?.intValue ?? 1
             localSlot = slot >= 1 && slot < Self.maxPlayers ? slot : 1
             token = (data["token"] as? NSNumber)?.int32Value ?? 0
+            welcomeVersion = (data["v"] as? NSNumber)?.intValue ?? 1
             peers[0] = host
             names[0] = host.name
             names[localSlot] = name
             permit = host.candidates
-            if let found = PCNetplayGame(json: data["game"]) {
+            if awaitingWelcome {
+                // The host started again on a build this device has: the same slot, a new token.
+                awaitingWelcome = false
+                if let found = PCNetplayGame(json: data["game"]) {
+                    game = found
+                    let next = onSecondWelcome
+                    DispatchQueue.main.async { next?(found) }
+                }
+            } else if let found = PCNetplayGame(json: data["game"]) {
                 game = found
                 gameKnown.finish(.success(found))
             } else {

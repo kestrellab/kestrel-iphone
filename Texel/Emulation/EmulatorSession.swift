@@ -842,6 +842,12 @@ final class EmulatorSession {
         var chosenEngine = LibretroCore.Kind.forGame(game, file: fileURL)
         // A DS game with Nintendo Wi-Fi on plays on melonDS DS, the DS core with Wi-Fi (NintendoWFC).
         if game.system == .nds && NintendoWFC.usesDSCore(game: game.id) { chosenEngine = LibretroCore.Kind.melondsDS }
+        // A room with a PC or Android plays on the core every app shares, for this session only; the game keeps its own
+        // (fastest) core otherwise.
+        if NetplayLobby.shared.match(for: game.id) == nil, PCNetplay.shared.attachment(for: game.id) != nil,
+           let shared = PCNetplay.crossPlayCores[game.system] {
+            chosenEngine = shared
+        }
         // Quake II's mission packs are builds of their own, picked in Game settings (ExtrasBatch.swift).
         let engine: LibretroCore.Kind? = game.system == .quake2 ? LibretroCore.Kind.quake2Pack(GamePreferences.read(game.id).computerModel) : chosenEngine
         guard let kind = stillPicture ? LibretroCore.Kind.mgba : engine else {

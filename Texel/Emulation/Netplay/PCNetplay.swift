@@ -20,6 +20,8 @@ final class PCNetplay {
         case joining
         /// Looking for that game in the library.
         case checking
+        /// This device lacks the host's emulator build: waiting up to a minute for the host to change to one it has.
+        case waitingForHost
         /// The game is opening.
         case ready
         case playing
@@ -110,8 +112,9 @@ final class PCNetplay {
     private static let needsBuild: Set<GameSystem> = [.atari2600, .colecoVision, .intellivision, .atari5200, .msx, .ps1]
 
     static func supports(_ game: Game, file: URL?) -> Bool {
-        guard !game.isDemo, let wanted = crossPlayCores[game.system], !isDisc(game, file: file) else { return false }
-        return LibretroCore.Kind.forGame(game, file: file) == wanted
+        // The game's own core choice doesn't matter: the room plays on the shared core for that session only, and the
+        // fastest core stays the game's default (EmulatorSession).
+        !game.isDemo && crossPlayCores[game.system] != nil && !isDisc(game, file: file)
     }
 
     /// PC Engine CDs: the PC knows them by their .cue sheet alone, and they need a System Card, so only HuCards are played.
@@ -128,9 +131,7 @@ final class PCNetplay {
         guard let wanted = crossPlayCores[game.system], !isDisc(game, file: file) else {
             return "This game can't be played with Kestrel Lab on a PC or Android yet.".localized
         }
-        if LibretroCore.Kind.forGame(game, file: file) != wanted {
-            return String(format: "Playing with a PC or Android needs the %@ core for this console. Choose it in this game's settings.".localized, wanted.rawValue)
-        }
+        _ = wanted
         return ""
     }
 
@@ -141,7 +142,7 @@ final class PCNetplay {
     func host(game: Game, file: URL) {
         guard !isActive || isEnded else { return }
         reset()
-        guard Self.supports(game, file: file), let kind = LibretroCore.Kind.forGame(game, file: file) else {
+        guard Self.supports(game, file: file), let kind = Self.crossPlayCores[game.system] else {
             stage = .ended(Self.unsupportedReason(game, file: file))
             return
         }
@@ -273,11 +274,6 @@ final class PCNetplay {
             decline("they don't have the game", message: String(format: "To join, add your own copy of %@ to your library.".localized, wanted.title))
             return
         }
-        guard LibretroCore.Kind.forGame(found.game, file: found.file) == kind else {
-            decline("they play it with another emulator core",
-                    message: String(format: "Your friend plays this with another emulator core (%@). Choose the same one in the game's settings.".localized, wanted.core))
-            return
-        }
         if let running = NetplayLobby.shared.runningGame, running != found.game.id {
             decline("they're playing another game", message: "Close the game you're playing, then join again.".localized)
             return
@@ -290,11 +286,38 @@ final class PCNetplay {
     }
 
     private func decline(_ why: String, can: [String]? = nil, message: String) {
+        if let can, let waiting = session {
+            stage = .waitingForHost
+            let current = attempt
+            waiting.onSecondWelcome = { [weak self] game in
+                guard let self, current == self.attempt, self.stage == .waitingForHost else { return }
+                self.joined(game)
+            }
+            Task {
+                guard await waiting.declineAndWait(why, can: can) else {
+                    await MainActor.run { self.leaveWaiting(current, message: message) }
+                    return
+                }
+                try? await Task.sleep(for: .seconds(60))
+                await MainActor.run { self.leaveWaiting(current, message: message) }
+            }
+            return
+        }
         let old = session
         session = nil
         stopStatus()
         stage = .ended(message)
         Task.detached { await old?.decline(why, can: can) }
+    }
+
+    /// Leaves after a wait for the host's second welcome that didn't come (or wasn't allowed).
+    private func leaveWaiting(_ current: Int, message: String) {
+        guard current == attempt, stage == .waitingForHost else { return }
+        let old = session
+        session = nil
+        stopStatus()
+        stage = .ended(message)
+        old?.dispose()
     }
 
     // MARK: The game
@@ -517,7 +540,7 @@ struct PCNetplaySection: View {
     @ViewBuilder
     private var rows: some View {
         switch pc.stage {
-        case .opening, .joining, .checking:
+        case .opening, .joining, .checking, .waitingForHost:
             HStack(spacing: 10) {
                 ProgressView()
                 Text(progressText)
@@ -587,6 +610,7 @@ struct PCNetplaySection: View {
         case .opening: "Opening a room…".localized
         case .joining: "Joining the room…".localized
         case .checking: "Looking for the game in your library…".localized
+        case .waitingForHost: "Your device doesn't have the host's emulator for this game. Waiting up to a minute for the host to change to one you share…".localized
         default: ""
         }
     }

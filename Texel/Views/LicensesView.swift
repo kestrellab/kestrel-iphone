@@ -150,7 +150,8 @@ struct OpenSourceComponent: Identifiable, Hashable {
               touchHLE © touchHLE project contributors; iDared 32bit © iDared 32bit project contributors. Built with SDL 2 \
               (zlib licence), mGBA's ARM core (MPL-2.0), stb (public domain / MIT) and PVRTDecompress. Its guest libraries: \
               zlib, SQLite 3.6.10 (public domain) and libxml2 (MIT), built from source; libstdc++ 6.0.9 and libgcc_s 1 from \
-              Apple's iPhoneOS 4.0 SDK (GPL-2.0-or-later), whose source Kestrel Lab offers on request. Fonts: DejaVu, \
+              Apple's iPhoneOS 4.0 SDK (GPL-2.0-or-later), whose source (Apple's libstdcxx-39 and gcc-5664) is at \
+              https://github.com/kestrellab/kestrel-third-party-source/releases/tag/touchhle-guest-libs. Fonts: DejaVu, \
               Liberation (OFL-1.1), Noto Sans JP (OFL-1.1) and Caveat Brush (OFL-1.1). Kestrel Lab's changes: \
               Tools/patches/touchhle-*.patch.
               """),

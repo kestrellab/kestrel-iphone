@@ -49,6 +49,7 @@ MPL-2.0 (LICENSE.txt). touchHLE (c) touchHLE project contributors; iDared 32bit 
 Kestrel Lab's changes: Tools/patches/touchhle-*.patch in https://github.com/kestrellab/kestrel-iphone
 Guest libraries built here: $(cat "$guest/SOURCE.txt" | tr '\n' ' ')
 libstdc++.6.0.9 and libgcc_s.1: Apple's iPhoneOS 4.0 SDK, GPL v2 or later (licenses/COPYING.libstdcxx, COPYING.libgcc).
+Their source (Apple libstdcxx-39, gcc-5664): https://github.com/kestrellab/kestrel-third-party-source/releases/tag/touchhle-guest-libs
 The iDared 32bit name, logo and icon are not used.
 TXT
 ls -la "$out"

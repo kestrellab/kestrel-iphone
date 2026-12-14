@@ -1,0 +1,16 @@
+diff --git a/Src/Emulator/Properties.c b/Src/Emulator/Properties.c
+index e42155a..7a1c7fe 100644
+--- a/Src/Emulator/Properties.c
++++ b/Src/Emulator/Properties.c
+@@ -486,6 +486,11 @@ Properties* propCreate(int useDefault, int langType, PropKeyboardLanguage kbdLan
+ 
+ void propDestroy(Properties* properties)
+ {
++    // Kestrel Lab: the global copy is the first one created and was never let go of, so after a game ended the next
++    // one read the keyboard settings (MsxPPI) and the disks through freed memory, and could crash. The next propCreate
++    // makes its own the global one again.
++    if (globalProperties == properties)
++        globalProperties = NULL;
+     free(properties);
+ }
+ 

@@ -126,10 +126,10 @@ final class PCNetplay {
 
     static func unsupportedReason(_ game: Game, file: URL?) -> String {
         guard let wanted = crossPlayCores[game.system], !isDisc(game, file: file) else {
-            return "This game can't be played with Kestrel Lab on a PC yet.".localized
+            return "This game can't be played with Kestrel Lab on a PC or Android yet.".localized
         }
         if LibretroCore.Kind.forGame(game, file: file) != wanted {
-            return String(format: "Playing with a PC needs the %@ core for this console. Choose it in this game's settings.".localized, wanted.rawValue)
+            return String(format: "Playing with a PC or Android needs the %@ core for this console. Choose it in this game's settings.".localized, wanted.rawValue)
         }
         return ""
     }
@@ -226,7 +226,7 @@ final class PCNetplay {
         guard let system = GameSystem(rawValue: wanted.system), let kind = Self.crossPlayCores[system],
               kind.rawValue.caseInsensitiveCompare(wanted.core) == .orderedSame else {
             decline("their iPhone can't play this console or core with a PC yet",
-                    message: String(format: "%@ (%@) can't be played between a PC and an iPhone yet.".localized, wanted.title, wanted.core))
+                    message: String(format: "%@ (%@) can't be played with this iPhone yet.".localized, wanted.title, wanted.core))
             return
         }
         // The same build: the same revision and patches, so both run the same frames (section 1).
@@ -508,9 +508,9 @@ struct PCNetplaySection: View {
                 rows
             }
         } header: {
-            Text("Play with a PC")
+            Text("Play with a PC or Android")
         } footer: {
-            Text("With Kestrel Lab for Windows. One player hosts and gives the other the room code. Both need their own copy of exactly the same game, on the same emulator core. The host's game, settings and saves are used; the joiner's own saves aren't changed. Rewind, fast-forward, cheats and loading save states are off while you play.")
+            Text("With Kestrel Lab for Windows or Android. One player hosts and gives the other the room code. Both need their own copy of exactly the same game, on the same emulator core. The host's game, settings and saves are used; the joiner's own saves aren't changed. Rewind, fast-forward, cheats and loading save states are off while you play.")
         }
     }
 
@@ -534,7 +534,7 @@ struct PCNetplaySection: View {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
             }
-            Button { pc.host(game: game, file: file) } label: { Label("Host, and give the PC a code", systemImage: "desktopcomputer") }
+            Button { pc.host(game: game, file: file) } label: { Label("Host, and give the others a code", systemImage: "desktopcomputer") }
             HStack {
                 TextField("Room code", text: $joinCode)
                     .textInputAutocapitalization(.characters)
@@ -629,7 +629,7 @@ struct PCNetplayBadge: View {
 
     static func statusText(_ status: PCNetplaySession.Status, title: String?) -> String {
         if status.others.isEmpty {
-            return status.isHost ? String(format: "Room %@ · waiting for a PC".localized, status.code) : "Connecting to the host…".localized
+            return status.isHost ? String(format: "Room %@ · waiting for players".localized, status.code) : "Connecting to the host…".localized
         }
         let names = status.others.joined(separator: ", ")
         if status.syncing { return String(format: "%@ · sending the game".localized, names) }

@@ -1,0 +1,14 @@
+diff --git a/src/os/libretro/StellaLIBRETRO.cxx b/src/os/libretro/StellaLIBRETRO.cxx
+--- a/src/os/libretro/StellaLIBRETRO.cxx
++++ b/src/os/libretro/StellaLIBRETRO.cxx
+@@ -146,6 +146,10 @@
+ 
+   video_ready = false;
+   audio_samples = 0;
++  // Kestrel Lab: the picture belongs to the system being destroyed. The core's object outlives it, so without this the
++  // next game loaded in the same process hands the frontend the freed picture, and reading it can crash (or show
++  // whatever the memory holds now).
++  render_surface = nullptr;
+ 
+   myOSystem.reset();
+ }

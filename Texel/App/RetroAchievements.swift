@@ -417,7 +417,7 @@ final class RetroAchievements {
 
     private static let send: kra_http_fn = { url, post, contentType, request in
         guard let url, let target = URL(string: String(cString: url)) else {
-            kra_http_done(request, nil, 0, -2)
+            kra_http_done(request, nil, 0, -1)
             return
         }
         var urlRequest = URLRequest(url: target, timeoutInterval: 30)

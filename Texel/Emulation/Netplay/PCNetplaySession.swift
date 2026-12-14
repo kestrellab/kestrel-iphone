@@ -18,10 +18,19 @@ struct PCNetplayGame: Equatable {
     /// Everything about the core that has to match (kestrel-android docs/online-cores.md, section 1):
     /// `<core>@<revision's first 8>+<patch set>:<cpu>`. nil from a host older than welcome version 2.
     var build: String?
+    /// The system files the host's core reads, by name and SHA-256 (online-cores.md section 2). Never the files.
+    var bios: [(name: String, sha256: String)] = []
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.title == b.title && a.system == b.system && a.sha256 == b.sha256 && a.contentKey == b.contentKey && a.size == b.size
+            && a.core == b.core && a.options == b.options && a.build == b.build
+            && a.bios.map(\.name) == b.bios.map(\.name) && a.bios.map(\.sha256) == b.bios.map(\.sha256)
+    }
 
     var json: [String: Any] {
         var value: [String: Any] = ["title": title, "system": system, "size": NSNumber(value: size), "core": core, "options": options]
         if let build { value["build"] = build }
+        if !bios.isEmpty { value["bios"] = bios.map { ["name": $0.name, "sha256": $0.sha256] } }
         value["sha256"] = sha256.map { $0 as Any } ?? NSNull()
         value["contentKey"] = contentKey.map { $0 as Any } ?? NSNull()
         return value
@@ -53,6 +62,10 @@ struct PCNetplayGame: Equatable {
         self.init(title: text("title") ?? "", system: text("system") ?? "", sha256: text("sha256"), contentKey: text("contentKey"),
                   size: (object["size"] as? NSNumber)?.int64Value ?? 0, core: text("core") ?? "", options: options)
         build = text("build")
+        bios = ((object["bios"] as? [[String: Any]]) ?? []).compactMap { entry in
+            guard let name = entry["name"] as? String, let sha = entry["sha256"] as? String else { return nil }
+            return (name, sha.lowercased())
+        }
     }
 }
 
@@ -218,7 +231,9 @@ final class PCNetplaySession: @unchecked Sendable {
     private static let chunkSize = 1000, checkEvery = 300
     /// Consoles checked by their memory (message 21) and never by their state (message 16): their states differ between
     /// devices while their games don't (kestrel-android docs/online-cores.md, "21 memory, exactly").
-    private static let memoryChecked: Set<String> = ["ps1", "intellivision"]
+    // Neo Geo's state holds the clock chip, started from each device's time; ClownMDEmu's Sega CD state differs for a
+    // while from a cold start (kestrel-android docs/online-cores.md): both are compared by memory.
+    private static let memoryChecked: Set<String> = ["ps1", "intellivision", "neoGeo", "segaCD"]
 
     let isHost: Bool
     let code: String

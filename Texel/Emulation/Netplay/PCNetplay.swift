@@ -76,7 +76,7 @@ final class PCNetplay {
         .sg1000: .gearsystem, .masterSystem: .gearsystem, .gameGear: .gearsystem,
         .pcEngine: .pceFast, .ngp: .ngp, .wonderSwan: .wswan, .lynx: .handy, .virtualBoy: .vb, .atari7800: .prosystem,
         .atari2600: .stella, .colecoVision: .gearcoleco, .intellivision: .freeintv, .atari5200: .a5200,
-        .msx: .blueMSX, .ps1: .pcsx,
+        .msx: .blueMSX, .ps1: .pcsx, .neoGeo: .geolith, .segaCD: .clownmdemu,
     ]
 
     /// Each room core's build (kestrel-android docs/online-cores.md, section 1), the same text on Android and Windows:
@@ -100,6 +100,7 @@ final class PCNetplay {
         .a5200: "a5200_libretro@40c6f2f1+k1:interp",
         .blueMSX: "bluemsx_libretro@75de53a3+k1:interp",
         .pcsx: "pcsx_rearmed_libretro@7b0e8f8f+k1:interp",
+        .geolith: "geolith_libretro@b165a0df+k1:interp",
     ]
 
     /// Options every player's game runs with in a room of this console, whatever each player chose: PlayStation on the
@@ -109,7 +110,7 @@ final class PCNetplay {
     ]
 
     /// Consoles first played online in welcome version 2: a host that names no build is an older app, with other cores.
-    private static let needsBuild: Set<GameSystem> = [.atari2600, .colecoVision, .intellivision, .atari5200, .msx, .ps1]
+    private static let needsBuild: Set<GameSystem> = [.atari2600, .colecoVision, .intellivision, .atari5200, .msx, .ps1, .neoGeo, .segaCD]
 
     static func supports(_ game: Game, file: URL?) -> Bool {
         // The game's own core choice doesn't matter: the room plays on the shared core for that session only, and the
@@ -123,6 +124,10 @@ final class PCNetplay {
         guard let file else { return false }
         let ext = file.pathExtension.lowercased()
         if game.system == .ps1 { return ext == "m3u" }
+        // Neo Geo: .neo cartridges only (a MAME set is converted on this phone, not on the others); Sega CD: a .cue with its
+        // tracks, or one image, never .chd (which the others key differently) or a list of discs.
+        if game.system == .neoGeo { return ext != "neo" }
+        if game.system == .segaCD { return ext == "chd" || ext == "m3u" }
         guard game.system == .pcEngine else { return false }
         return ["cue", "chd", "ccd", "iso", "m3u", "toc"].contains(ext)
     }
@@ -163,6 +168,7 @@ final class PCNetplay {
                                          size: identity.size, core: kind.rawValue, options: [:])
                 var offer = info
                 offer.build = Self.builds[kind]
+                offer.bios = Self.biosFingerprints(GameSystem(rawValue: system), file: file)
                 let session = try await PCNetplaySession.host(game: offer, name: name)
                 await MainActor.run {
                     guard current == self.attempt, self.stage == .opening else { session.dispose(); return }
@@ -240,6 +246,10 @@ final class PCNetplay {
         if wanted.build == nil, Self.needsBuild.contains(system) {
             decline("their app is newer than the host's",
                     message: "The host's app is older. Update it to play this console together.".localized)
+            return
+        }
+        if let problem = Self.biosProblem(system, wanted: wanted) {
+            decline("they don't have the same system file", message: problem)
             return
         }
         guard let library else {
@@ -478,6 +488,43 @@ final class PCNetplay {
         }
         UserDefaults.standard.set(stamp + "=" + (identity.sha256 ?? "") + "|" + (identity.contentKey ?? ""), forKey: key)
         return identity
+    }
+
+    // MARK: System files (online-cores.md section 2)
+
+    /// The system files the host's core reads, by name and fingerprint. Neo Geo: aes.zip on the home console, else
+    /// neogeo.zip (NeoGeo.coreOptions picks the console the same way).
+    static func biosFingerprints(_ system: GameSystem?, file: URL) -> [(name: String, sha256: String)] {
+        guard system == .neoGeo else { return [] }
+        NeoGeo.linkSharedBIOS()
+        let name = NeoGeo.hasBIOS("aes.zip") ? "aes.zip" : "neogeo.zip"
+        guard let sha = sha256(of: NeoGeo.systemFolder.appending(path: name)) else { return [] }
+        return [(name, sha)]
+    }
+
+    /// Why this phone can't join with the host's system files, or nil. A file counts only under the host's name: the
+    /// player's files are never renamed.
+    static func biosProblem(_ system: GameSystem, wanted: PCNetplayGame) -> String? {
+        guard system == .neoGeo else { return nil }
+        NeoGeo.linkSharedBIOS()
+        for theirs in wanted.bios {
+            let mine = NeoGeo.systemFolder.appending(path: theirs.name)
+            guard FileManager.default.fileExists(atPath: mine.path) else {
+                return String(format: "Your friend's %@ uses the system file %@. Add your own copy in Settings › System files, then join again.".localized, system.name, theirs.name)
+            }
+            if sha256(of: mine) != theirs.sha256 {
+                return String(format: "Your %@ isn't the same as your friend's, so your games would drift apart. Both of you need the same system file.".localized, theirs.name)
+            }
+        }
+        return nil
+    }
+
+    private static func sha256(of file: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: file.resolvingSymlinksInPath()) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while let chunk = try? handle.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     /// A disc of several files (kestrel-android docs/online-cores.md, "A disc of several files"): "disc:<SHA-256>:<total

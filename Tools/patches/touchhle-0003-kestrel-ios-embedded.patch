@@ -1,0 +1,100 @@
+diff --git a/src/frameworks/uikit.rs b/src/frameworks/uikit.rs
+index e1720e23..210e07a7 100644
+--- a/src/frameworks/uikit.rs
++++ b/src/frameworks/uikit.rs
+@@ -130,6 +130,16 @@ pub fn handle_events(env: &mut Environment) -> Option<Instant> {
+     }
+     // NSRunLoop will never call this function in headless mode.
+     while let Some(event) = env.window_mut().pop_event() {
++        // Inside Kestrel Lab, leaving the game (closing it, or the app going to the background) is the Home button:
++        // the game saves and returns to Kestrel Lab, which keeps running (ending the process would end Kestrel Lab).
++        let event = match event {
++            Event::Quit | Event::AppWillResignActive | Event::AppWillTerminate
++                if crate::kestrel_embedded() =>
++            {
++                Event::HomeButton
++            }
++            other => other,
++        };
+         match event {
+             Event::Quit => {
+                 echo!("User requested quit, exiting.");
+diff --git a/src/lib.rs b/src/lib.rs
+index ea9f7ddb..dba057df 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -130,6 +130,38 @@ pub extern "C" fn SDL_main(
+     0
+ }
+ 
++/// Kestrel Lab's iPhone app runs a game inside itself: argv is ["", game path, options...]. SDL runs in the app's own
++/// UIKit session (SDL_SetMainReady first, no SDL_UIKitRunApp), and this returns when the game ends (Home, the app going
++/// to the background, or the game quitting) instead of showing the app picker. KESTREL_TOUCHHLE_DATA names the folder
++/// for the player's data (Saves, Options.txt) and KESTREL_TOUCHHLE_RESOURCES the one holding Fonts and
++/// DefaultOptions.txt.
++#[cfg(target_os = "ios")]
++#[no_mangle]
++pub extern "C" fn kestrel_touchhle_run(
++    argc: std::ffi::c_int,
++    argv: *const *const std::ffi::c_char,
++) -> std::ffi::c_int {
++    install_panic_hook();
++    let args: Vec<String> = (0..argc.max(0) as usize)
++        .map(|i| unsafe { std::ffi::CStr::from_ptr(*argv.add(i)) }.to_string_lossy().into_owned())
++        .collect();
++    match main(args.into_iter()) {
++        Ok(_) => {
++            echo!("Kestrel Lab (touchHLE) finished");
++            0
++        }
++        Err(e) => {
++            echo!("Kestrel Lab (touchHLE) errored: {e:?}");
++            1
++        }
++    }
++}
++
++/// Whether touchHLE runs inside Kestrel Lab's iPhone app: a game ends by returning to the app.
++pub fn kestrel_embedded() -> bool {
++    cfg!(target_os = "ios") && std::env::var_os("KESTREL_TOUCHHLE_DATA").is_some()
++}
++
+ const USAGE: &str = "\
+ Usage:
+     touchHLE [PATH] [OPTIONS]
+@@ -248,8 +280,8 @@ pub fn main<T: Iterator<Item = String>>(mut args: T) -> Result<(), String> {
+         }
+ 
+         // The app exited or the user pressed Home/Esc. In headless mode there
+-        // is no app picker to return to, so quit.
+-        if options.headless {
++        // is no app picker to return to, so quit. Inside Kestrel Lab the game goes back to Kestrel Lab's library.
++        if options.headless || kestrel_embedded() {
+             break Ok(());
+         }
+         let launched = LAUNCHED.lock().unwrap().take();
+diff --git a/src/paths.rs b/src/paths.rs
+index f65b5043..5ba5dd5d 100644
+--- a/src/paths.rs
++++ b/src/paths.rs
+@@ -162,6 +162,9 @@ impl ResourceFile {
+                 #[cfg(not(target_os = "android"))]
+                 {
+                     let base_path = get_macos_bundled_resources_path();
++                    #[cfg(target_os = "ios")]
++                    let base_path = base_path
++                        .or_else(|| std::env::var_os("KESTREL_TOUCHHLE_RESOURCES").map(PathBuf::from));
+                     // When not in a bundle, look in the current directory.
+                     // Kestrel: on Windows, beside the program instead, so the
+                     // current directory can be the player's data folder.
+@@ -260,6 +263,10 @@ pub fn user_data_base_path() -> Cow<'static, Path> {
+         Cow::from(Path::new("."))
+     }
+ 
++    #[cfg(target_os = "ios")]
++    if let Some(data) = std::env::var_os("KESTREL_TOUCHHLE_DATA") {
++        return Cow::from(PathBuf::from(data));
++    }
+     #[cfg(target_os = "ios")]
+     {
+         // SDL's folder for the app is only used to find Documents.

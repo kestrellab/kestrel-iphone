@@ -30,6 +30,8 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 # Build scripts and proc macros run on the Mac.
 export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=/usr/bin/ld
 export IPHONEOS_DEPLOYMENT_TARGET=17.0
+# SDL 2.26's CMakeLists asks for a cmake older than the runner's accepts.
+export CMAKE_POLICY_VERSION_MINIMUM=3.5
 rm -rf "$out" && mkdir -p "$out/fonts" "$out/licenses"
 for pair in "aarch64-apple-ios iphoneos ios" "aarch64-apple-ios-sim iphonesimulator sim"; do
   read -r triple sdk name <<<"$pair"

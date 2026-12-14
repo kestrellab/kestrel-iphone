@@ -4,7 +4,7 @@ import UIKit
 // Old iPhone apps and games (iPhone OS 2 to 4) on touchHLE as iDared 32bit v1.6.0 ships it (MPL-2.0), built into the app
 // as a static library (Cores/TouchHLE.xcframework, Tools/build_touchhle_ios.sh). It isn't a libretro core: it runs the
 // game with SDL in a window of its own over the app, on the main thread, and returns when the game ends (patch
-// touchhle-0003). Its CPU is an interpreter, so no JIT is needed. The player's own unencrypted .ipa files only.
+// touchhle-0004). Its CPU is an interpreter, so no JIT is needed. The player's own unencrypted .ipa files only.
 
 @_silgen_name("kestrel_touchhle_run")
 private func kestrel_touchhle_run(_ argc: Int32, _ argv: UnsafePointer<UnsafePointer<CChar>?>?) -> Int32

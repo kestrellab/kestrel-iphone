@@ -1137,7 +1137,7 @@ struct GameDetailView: View {
             playing = game
             return
         }
-        let hasCore = LibretroCore.Kind.forSystem(game.system) != nil || (game.system == .wiiu && CemuCore.isInstalled) || (game.system == .nintendoSwitch && SwitchCore.isInstalled)
+        let hasCore = GameLaunch.hasCore(game)
         // PS2 needs the player's BIOS in this version (see `notices`): the button doesn't start the slow core.
         #if DEBUG
         let allowsSlowPS2 = ProcessInfo.processInfo.arguments.contains("-allowPS2WithoutBIOS")
@@ -1408,6 +1408,8 @@ enum GameLaunch {
     @MainActor static func hasCore(_ game: Game) -> Bool {
         LibretroCore.Kind.forSystem(game.system) != nil || (game.system == .wiiu && CemuCore.isInstalled)
             || (game.system == .nintendoSwitch && SwitchCore.isInstalled)
+            // Old iPhone games run on touchHLE, built into the app (TouchHLE.swift).
+            || game.system == .iphoneOS
     }
 
     /// True when Play can start the game with no page in between: it has a core, needs no BIOS, card or decryption.

@@ -90,10 +90,19 @@ struct TouchHLEPlayerView: View {
         .task {
             guard !started else { return }
             started = true
-            // One turn of the run loop first, so this page is on screen before the game takes it over.
-            try? await Task.sleep(for: .milliseconds(300))
+            // Let this page's slide-in finish first: UIKit ignores touches until it has.
+            try? await Task.sleep(for: .milliseconds(900))
             let file = library.fileURL(for: game)
-            if let failed = TouchHLE.run(file) { problem = failed } else { dismiss() }
+            // The game runs from a run-loop block, not from this task: a task on the main actor is a main-queue job, and
+            // while one runs the main queue is never drained again, so UIKit's own queued work (the end of the
+            // presentation, which turns touches back on) never ran and the game got no touches.
+            let failed: String? = await withCheckedContinuation { done in
+                CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) {
+                    MainActor.assumeIsolated { done.resume(returning: TouchHLE.run(file)) }
+                }
+                CFRunLoopWakeUp(CFRunLoopGetMain())
+            }
+            if let failed { problem = failed } else { dismiss() }
         }
     }
 }

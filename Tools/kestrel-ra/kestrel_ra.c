@@ -46,7 +46,11 @@ static void copy_text(char *to, size_t size, const char *from) {
 
 static uint32_t read_memory(uint32_t address, uint8_t *buffer, uint32_t count, rc_client_t *c) {
     (void)c;
-    return regions_ready ? rc_libretro_memory_read(&regions, address, buffer, count) : 0;
+    // Under the lock, so kra_unload_game or init_regions can't free the regions mid-read.
+    pthread_mutex_lock(&memory_lock);
+    uint32_t read = regions_ready ? rc_libretro_memory_read(&regions, address, buffer, count) : 0;
+    pthread_mutex_unlock(&memory_lock);
+    return read;
 }
 
 static void server_call(const rc_api_request_t *request, rc_client_server_callback_t callback, void *callback_data,
@@ -122,6 +126,9 @@ void kra_init(kra_http_fn http, kra_event_fn event) {
     // Kestrel Lab isn't an approved hardcore emulator: unlocks are softcore, and saves, rewind and cheats stay on.
     rc_client_set_hardcore_enabled(client, 0);
     rc_client_set_unofficial_enabled(client, 0);
+    // Achievement addresses are checked in do_frame on the emulation thread, not on the HTTP thread as soon as the game's
+    // data arrives: a core that gives its memory late read 0 there, and those achievements were turned off for good.
+    rc_client_set_allow_background_memory_reads(client, 0);
 }
 
 size_t kra_user_agent_clause(char *buffer, size_t size) {

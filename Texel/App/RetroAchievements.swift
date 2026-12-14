@@ -417,7 +417,7 @@ final class RetroAchievements {
 
     private static let send: kra_http_fn = { url, post, contentType, request in
         guard let url, let target = URL(string: String(cString: url)) else {
-            kra_http_done(request, nil, 0, -1)
+            kra_http_done(request, nil, 0, -2)
             return
         }
         var urlRequest = URLRequest(url: target, timeoutInterval: 30)
@@ -430,11 +430,12 @@ final class RetroAchievements {
         }
         let pending = request
         URLSession.shared.dataTask(with: urlRequest) { data, response, _ in
-            // -1 (RC_API_SERVER_RESPONSE_CLIENT_ERROR) tells rc_client the request never reached the server, so it retries.
-            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            // -2 (RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR) tells rc_client the request never reached the server, so it
+            // sends it again (an unlock earned offline); -1 counts as final, and the unlock was lost.
+            let status = (response as? HTTPURLResponse)?.statusCode ?? -2
             let body = data ?? Data()
             body.withUnsafeBytes { bytes in
-                kra_http_done(pending, bytes.bindMemory(to: CChar.self).baseAddress, bytes.count, Int32(data == nil ? -1 : status))
+                kra_http_done(pending, bytes.bindMemory(to: CChar.self).baseAddress, bytes.count, Int32(data == nil ? -2 : status))
             }
         }.resume()
     }

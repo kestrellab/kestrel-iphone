@@ -30,13 +30,19 @@ enum TouchHLE {
 
     private static var running = false
 
-    /// Runs the game until it ends. Main thread; blocks it while the game runs (SDL turns the run loop itself).
+    /// touchHLE's log of the last game, for a problem report.
+    static var logFile: URL { dataFolder.appendingPathComponent("Log.txt") }
+
+    /// Runs the game until it ends. Main thread; blocks it while the game runs (SDL turns the run loop itself). Nil when
+    /// it ended normally, else what went wrong: touchHLE's own message when the game crashed.
     @MainActor
-    static func run(_ file: URL) -> Bool {
-        guard !running else { return false }
+    static func run(_ file: URL) -> String? {
+        guard !running else { return "A game is already running.".localized }
         running = true
         defer { running = false }
         try? FileManager.default.createDirectory(at: dataFolder, withIntermediateDirectories: true)
+        let errorFile = dataFolder.appendingPathComponent("LastError.txt")
+        try? FileManager.default.removeItem(at: errorFile)
         setenv("KESTREL_TOUCHHLE_DATA", dataFolder.path, 1)
         if let resources { setenv("KESTREL_TOUCHHLE_RESOURCES", resources.path, 1) }
         let keyWindow = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -49,7 +55,11 @@ enum TouchHLE {
         SDL_Quit()
         // SDL's window took over the screen; the app's own comes back.
         keyWindow?.makeKeyAndVisible()
-        return result == 0
+        switch result {
+        case 0: return nil
+        case 2: return (try? String(contentsOf: errorFile, encoding: .utf8)) ?? "The game stopped.".localized
+        default: return "This game didn't start. It needs to be an unencrypted IPA of an iPhone OS 2 to 4 app.".localized
+        }
     }
 }
 
@@ -68,6 +78,9 @@ struct TouchHLEPlayerView: View {
             if let problem {
                 VStack(spacing: 16) {
                     Text(problem).foregroundStyle(.white).multilineTextAlignment(.center)
+                    if FileManager.default.fileExists(atPath: TouchHLE.logFile.path) {
+                        ShareLink("Share the emulator's log", item: TouchHLE.logFile).foregroundStyle(.white)
+                    }
                     Button("Close") { dismiss() }.buttonStyle(.borderedProminent)
                 }
                 .padding()
@@ -80,11 +93,7 @@ struct TouchHLEPlayerView: View {
             // One turn of the run loop first, so this page is on screen before the game takes it over.
             try? await Task.sleep(for: .milliseconds(300))
             let file = library.fileURL(for: game)
-            if TouchHLE.run(file) {
-                dismiss()
-            } else {
-                problem = "This game didn't start. It needs to be an unencrypted IPA of an iPhone OS 2 to 4 app.".localized
-            }
+            if let failed = TouchHLE.run(file) { problem = failed } else { dismiss() }
         }
     }
 }

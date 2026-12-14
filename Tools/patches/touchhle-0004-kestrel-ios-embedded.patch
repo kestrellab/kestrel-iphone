@@ -20,10 +20,10 @@ index e1720e23..210e07a7 100644
              Event::Quit => {
                  echo!("User requested quit, exiting.");
 diff --git a/src/lib.rs b/src/lib.rs
-index ea9f7ddb..dba057df 100644
+index ea9f7ddb..a12e7e23 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -130,6 +130,38 @@ pub extern "C" fn SDL_main(
+@@ -130,6 +130,46 @@ pub extern "C" fn SDL_main(
      0
  }
  
@@ -42,7 +42,15 @@ index ea9f7ddb..dba057df 100644
 +    let args: Vec<String> = (0..argc.max(0) as usize)
 +        .map(|i| unsafe { std::ffi::CStr::from_ptr(*argv.add(i)) }.to_string_lossy().into_owned())
 +        .collect();
-+    match main(args.into_iter()) {
++    let result = main(args.into_iter());
++    // An error the app picker would have shown (a crash) is left for Kestrel Lab to show: LastError.txt in the data
++    // folder, and 2.
++    if let Some(message) = window::START_ERROR.lock().unwrap().take() {
++        echo!("{}", message);
++        let _ = std::fs::write(paths::user_data_base_path().join("LastError.txt"), message);
++        return 2;
++    }
++    match result {
 +        Ok(_) => {
 +            echo!("Kestrel Lab (touchHLE) finished");
 +            0
@@ -62,17 +70,18 @@ index ea9f7ddb..dba057df 100644
  const USAGE: &str = "\
  Usage:
      touchHLE [PATH] [OPTIONS]
-@@ -248,8 +280,8 @@ pub fn main<T: Iterator<Item = String>>(mut args: T) -> Result<(), String> {
+@@ -262,6 +302,11 @@ pub fn main<T: Iterator<Item = String>>(mut args: T) -> Result<(), String> {
+             relaunch_args = Some(args);
+             continue;
          }
- 
-         // The app exited or the user pressed Home/Esc. In headless mode there
--        // is no app picker to return to, so quit.
--        if options.headless {
-+        // is no app picker to return to, so quit. Inside Kestrel Lab the game goes back to Kestrel Lab's library.
-+        if options.headless || kestrel_embedded() {
-             break Ok(());
-         }
-         let launched = LAUNCHED.lock().unwrap().take();
++        // Inside Kestrel Lab the game goes back to Kestrel Lab's library (after a restart with OpenGL ES 2.0 above,
++        // for a game that needs it).
++        if kestrel_embedded() {
++            break Ok(());
++        }
+         // Show the picker on the next iteration rather than relaunching the
+         // directly-launched app.
+         bundle_path = None;
 diff --git a/src/paths.rs b/src/paths.rs
 index f65b5043..5ba5dd5d 100644
 --- a/src/paths.rs

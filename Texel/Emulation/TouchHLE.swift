@@ -47,6 +47,8 @@ enum TouchHLE {
         if let resources { setenv("KESTREL_TOUCHHLE_RESOURCES", resources.path, 1) }
         let keyWindow = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows).first { $0.isKeyWindow }
+        // Games' movies play in AVKit over the game (TouchHLEMoviePlayer.swift).
+        kestrelRegisterMoviePlayer()
         SDL_SetMainReady()
         let arguments = ["", file.path]
         let pointers = arguments.map { UnsafePointer(strdup($0)) }

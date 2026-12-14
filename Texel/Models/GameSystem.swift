@@ -51,6 +51,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     case fmTowns, bbcMicro, commanderX16, pcXT, p2000t, bk, enterprise
     case cassetteVision, ti83, dice
     case doom3, quake2, freeGames, gameMusic
+    /// Old iPhone apps and games (iPhone OS 2 to 4, 2008-2011) from the player's own unencrypted .ipa files, on touchHLE
+    /// (TouchHLE.swift), which runs them itself rather than as a libretro core.
+    case iphoneOS
 
     /// Game engines: the game is its own data files, played on a re-creation of its engine.
     var isEngine: Bool { [.scummvm, .doom, .quake, .wolf3d, .caveStory, .rpgMaker].contains(self) || GameSystem.extrasEngines.contains(self) }
@@ -153,7 +156,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .c128: "Commodore 128"
         case .atariST: "Atari ST"
         case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: thirdBatchName
-        case .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic: extrasName
+        case .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic, .iphoneOS: extrasName
         }
     }
 
@@ -223,7 +226,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .c128: "C128"
         case .atariST: "ST"
         case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: thirdBatchTag
-        case .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic: extrasTag
+        case .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic, .iphoneOS: extrasTag
         }
     }
 
@@ -322,7 +325,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .msx, .c64, .amiga, .dos: 0.71
         case .pet, .appleII, .atari8bit, .vic20, .zx81, .zxSpectrum, .x1, .pc98, .amstradCPC, .plus4, .mac, .c128, .atariST: 0.71
         case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: thirdBatchBoxAspect
-        case .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic: extrasBoxAspect
+        case .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic, .iphoneOS: extrasBoxAspect
         // Big-box PC games, upright.
         case .scummvm, .doom, .quake, .wolf3d, .caveStory, .rpgMaker: 0.71
         }

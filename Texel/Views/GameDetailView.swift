@@ -1477,6 +1477,8 @@ struct GamePlayerScreen: View {
                 SwitchPlayerView(game: game)
             } else if game.system == .wiiu {
                 WiiUPlayerView(game: game)
+            } else if game.system == .iphoneOS {
+                TouchHLEPlayerView(game: game)
             } else if game.usesWebPS2Core {
                 PS2WebPlayerView(game: game)
             } else {

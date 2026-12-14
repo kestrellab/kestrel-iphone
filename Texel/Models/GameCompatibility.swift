@@ -93,7 +93,7 @@ struct GameCompatibility: Decodable, Equatable {
         case .pet, .appleII, .atari8bit, .vic20, .zx81, .zxSpectrum, .x1, .pc98, .amstradCPC, .plus4, .mac, .c128, .atariST,
              .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn,
              .scummvm, .doom, .quake, .wolf3d, .caveStory, .rpgMaker,
-             .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic:
+             .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic, .iphoneOS:
             return []
         }
     }

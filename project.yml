@@ -57,6 +57,11 @@ targets:
       - path: Cores/playjs
         type: folder
         buildPhase: resources
+      # touchHLE's fonts (DejaVu, Liberation, Noto Sans JP, Caveat Brush; their licences beside them) and default
+      # options, for old iPhone games (TouchHLE.swift). Its licences and source note: Cores/touchhle.
+      - path: Cores/touchhle_assets
+        type: folder
+        buildPhase: resources
       # EmuTOS 1.3 (GPL-2), the free TOS the Atari ST boots when the player hasn't added their own (Computers.prepareHatari).
       - path: Cores/emutos
         type: folder
@@ -641,7 +646,13 @@ targets:
         # rcheevos identifies games by hashing their files itself.
         GCC_PREPROCESSOR_DEFINITIONS: [$(inherited), RC_CLIENT_SUPPORTS_HASH=1]
         # MetalFX spatial upscaling of hardware-rendered frames (TexelMetalFX.m). The Simulator SDK has no MetalFX.
-        "OTHER_LDFLAGS[sdk=iphoneos*]": $(inherited) -framework MetalFX -framework Metal
+        "OTHER_LDFLAGS[sdk=iphoneos*]": $(inherited) -framework MetalFX -framework Metal $(TOUCHHLE_LDFLAGS)
+        "OTHER_LDFLAGS[sdk=iphonesimulator*]": $(inherited) $(TOUCHHLE_LDFLAGS)
+        # touchHLE (old iPhone games), a static Rust library with SDL 2 built in (Tools/build_touchhle_ios.sh), and what
+        # SDL needs of the system.
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(inherited) $(SRCROOT)/Cores/touchhle/ios
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(inherited) $(SRCROOT)/Cores/touchhle/sim
+        TOUCHHLE_LDFLAGS: -ltouchHLE -liconv -lc++ -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework CoreGraphics -framework CoreMotion -framework CoreHaptics -framework GameController -framework OpenGLES -framework QuartzCore -framework CoreBluetooth -framework Metal -framework UIKit
 schemes:
   Texel:
     build:

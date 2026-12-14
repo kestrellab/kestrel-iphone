@@ -19,19 +19,19 @@ extension GameSystem {
     /// The consoles of the batch, placed in the tabs by release (`extrasFollows`).
     static let extrasConsoles: Set<GameSystem> = [.cassetteVision, .ti83, .dice]
     /// Doom 3 and Quake II, the free games and game music: with the game engines, after everything else.
-    static let extrasEngines: Set<GameSystem> = [.doom3, .quake2, .freeGames, .gameMusic]
+    static let extrasEngines: Set<GameSystem> = [.doom3, .quake2, .freeGames, .gameMusic, .iphoneOS]
     static let extrasBatch: Set<GameSystem> = extrasComputers.union(extrasConsoles).union(extrasEngines)
 
     /// Engines that keep no save states: PD777, VirtualXT, vitaQuake II, DICE, Game Music Emu, and Jump 'n Bump and
     /// Craft among the free games. Doom 3's are too large to keep; it saves in its own menu.
-    static let extrasWithoutStates: Set<GameSystem> = [.cassetteVision, .pcXT, .doom3, .quake2, .dice, .freeGames, .gameMusic]
+    static let extrasWithoutStates: Set<GameSystem> = [.cassetteVision, .pcXT, .doom3, .quake2, .dice, .freeGames, .gameMusic, .iphoneOS]
 
     /// The computers' hues: the reds past the consoles' rose, and the amber past the first computers.
     static let extrasComputerHues: [GameSystem: Double] = [
         .p2000t: 0.962, .bbcMicro: 0.972, .bk: 0.982, .enterprise: 0.992, .pcXT: 0.30, .fmTowns: 0.312, .commanderX16: 0.324,
     ]
     /// Muted, as the other engines.
-    static let extrasEngineHues: [GameSystem: Double] = [.doom3: 0.03, .quake2: 0.2, .freeGames: 0.33, .gameMusic: 0.88]
+    static let extrasEngineHues: [GameSystem: Double] = [.doom3: 0.03, .quake2: 0.2, .freeGames: 0.33, .gameMusic: 0.88, .iphoneOS: 0.58]
 
     /// The console or computer each one follows in the tabs, by release. Nil puts it first. Applied in order.
     private static let extrasFollows: [(GameSystem, follows: GameSystem?)] = [
@@ -80,6 +80,7 @@ extension GameSystem {
         case .quake2: "Quake II"
         case .freeGames: "Free Games"
         case .gameMusic: "Game Music"
+        case .iphoneOS: "iPhone OS"
         default: rawValue
         }
     }
@@ -100,6 +101,7 @@ extension GameSystem {
         case .quake2: "Q2"
         case .freeGames: "FREE"
         case .gameMusic: "MUSIC"
+        case .iphoneOS: "IOS"
         default: rawValue.uppercased()
         }
     }
@@ -109,6 +111,7 @@ extension GameSystem {
         // Music comes as albums; the rest in upright boxes.
         case .gameMusic: 1.0
         case .ti83: 0.78
+        case .iphoneOS: 0.6
         default: 0.71
         }
     }
@@ -129,6 +132,7 @@ extension GameSystem {
         case .doom3: (640, 480, 4.0 / 3, 0, 1500)
         case .quake2: (640, 480, 4.0 / 3, 0, 400)
         case .freeGames: (320, 200, 4.0 / 3, 0, 1)
+        case .iphoneOS: (320, 480, 2.0 / 3, 0, 20)
         default: (320, 240, 4.0 / 3, 0, 5)
         }
     }
@@ -558,6 +562,7 @@ extension RomIdentifier {
         case "8xp", "8xk", "8xg": .ti83
         case "dmy": .dice
         case "mrboom", "jnb", "craft", "2048": .freeGames
+        case "ipa": .iphoneOS
         case "ay", "gbs", "gym", "hes", "kss", "nsf", "nsfe", "sap", "spc", "vgm", "vgz": .gameMusic
         case "ssd", "dsd": .bbcMicro
         case "dtf", "trn", "128": .enterprise

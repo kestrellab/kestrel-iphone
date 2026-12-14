@@ -145,6 +145,15 @@ struct OpenSourceComponent: Identifiable, Hashable {
               sourceURL: "https://github.com/libretro/beetle-pcfx-libretro", frameworkName: "mednafen_pcfx_libretro"),
         .init(id: "pokemini", name: "PokeMini", role: "Pokémon Mini core (with its free BIOS)", license: "GPL-3.0",
               sourceURL: "https://github.com/libretro/PokeMini", frameworkName: "pokemini_libretro"),
+        .init(id: "touchhle", name: "touchHLE (as iDared 32bit v1.6.0 ships it)", role: "Old iPhone games (iPhone OS 2 to 4)",
+              license: "MPL-2.0", sourceURL: "https://github.com/iDared32bit-emu/iDared32bit", notice: """
+              touchHLE © touchHLE project contributors; iDared 32bit © iDared 32bit project contributors. Built with SDL 2 \
+              (zlib licence), mGBA's ARM core (MPL-2.0), stb (public domain / MIT) and PVRTDecompress. Its guest libraries: \
+              zlib, SQLite 3.6.10 (public domain) and libxml2 (MIT), built from source; libstdc++ 6.0.9 and libgcc_s 1 from \
+              Apple's iPhoneOS 4.0 SDK (GPL-2.0-or-later), whose source Kestrel Lab offers on request. Fonts: DejaVu, \
+              Liberation (OFL-1.1), Noto Sans JP (OFL-1.1) and Caveat Brush (OFL-1.1). Kestrel Lab's changes: \
+              Tools/patches/touchhle-*.patch.
+              """),
         // MARK: Home computers
         .init(id: "bluemsx", name: "blueMSX", role: "MSX core", license: "blueMSX license (BSD-style; some parts GPL-2.0 from openMSX)",
               sourceURL: "https://github.com/libretro/blueMSX-libretro", frameworkName: "bluemsx_libretro"),

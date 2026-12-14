@@ -416,7 +416,7 @@ struct PadStyle: Identifiable, Equatable {
                         label: 0xE9E9EC)
         case .dice:
             return make(shell: [0x26262B, 0x0E0E10], corner: 40, dpad: 0x1C1C20, face: 0xD8343A, key: 0xE9E9EC, keyText: 0x1E1E22, label: 0xC9CACF)
-        case .doom3, .quake2, .freeGames, .gameMusic:
+        case .doom3, .quake2, .freeGames, .gameMusic, .iphoneOS:
             // As the other engines: a plain black twin-stick pad.
             return make(shell: [0x2C2D31, 0x141416], corner: 40, dpad: 0x3A3B40, face: 0x3A3B40, faceText: 0xEDEDF0, key: 0x3A3B40,
                         keyText: 0xEDEDF0, label: 0xD9DADF)
@@ -466,7 +466,7 @@ struct PadStyle: Identifiable, Equatable {
         case .x1, .pc98: "PC Pad"
         case .appleII: "Apple Beige"
         case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: system.thirdBatchOriginalName
-        case .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic: system.extrasOriginalName
+        case .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic, .iphoneOS: system.extrasOriginalName
         }
     }
 
@@ -1255,6 +1255,9 @@ struct PadSpec {
             return PadSpec(
                 faces: [Face(label: "Play", pad: .a, x: 0, y: 0, size: 64)],
                 leftShoulders: [Key(label: "Previous", pad: .l)], rightShoulders: [Key(label: "Next", pad: .r)], keys: [])
+        // Old iPhone games are played by touching the game itself (touchHLE), with no pad.
+        case .iphoneOS:
+            return PadSpec(faces: [], leftShoulders: [], rightShoulders: [], keys: [])
         }
     }
 

@@ -1,0 +1,6 @@
+touchHLE as iDared 32bit v1.6.0 ships it: https://github.com/iDared32bit-emu/iDared32bit/tree/343b16d607859b9e35c6f89c49e4ea9bd1e38566
+MPL-2.0 (LICENSE.txt). touchHLE (c) touchHLE project contributors; iDared 32bit (c) iDared 32bit project contributors.
+Kestrel Lab's changes: Tools/patches/touchhle-*.patch in https://github.com/kestrellab/kestrel-iphone
+Guest libraries built here: Built from source with touchHLE's common-3.0 SDK v0.3.7 (github.com/touchHLE/common-3.0-sdk):   libz.1.2.3.dylib   github.com/iDared32bit-emu/zlib-dylib 1e0e03ce0040815b678d96f5c6e8a2f08e98fe2f (zlib from apple-oss-distributions/zlib)   libsqlite3.dylib   github.com/iDared32bit-emu/sqlite-dylib 5d960d99b632b08cb11af9196ad374919ade59ed (SQLite 3.6.10 amalgamation)   libxml2.2.dylib    github.com/iDared32bit-emu/libxml2-dylib 4b51e8c1ac1afacc983b72ac107069435a71dbc9 (apple-oss-distributions/libxml2) 
+libstdc++.6.0.9 and libgcc_s.1: Apple's iPhoneOS 4.0 SDK, GPL v2 or later (licenses/COPYING.libstdcxx, COPYING.libgcc).
+The iDared 32bit name, logo and icon are not used.

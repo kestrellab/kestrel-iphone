@@ -166,6 +166,8 @@ struct AddingGamesGuide: View {
                 needs: "Nothing. Pick a mission pack per game in Game settings. The left stick moves, the right stick looks; R2 fires. Save from the game's menu."),
         Console(system: .freeGames, files: "Mr. Boom, Jump 'n Bump, Craft and 2048, built into Kestrel Lab: tap Add the free games", needs: "Nothing."),
         Console(system: .gameMusic, files: "NSF, NSFE, SPC, GBS, HES, KSS, AY, SAP, GYM, VGM, VGZ", needs: "Nothing. L and R change tracks."),
+        Console(system: .iphoneOS, files: "Your own unencrypted IPA files of iPhone OS 2 to 4 apps and games (2008 to 2011)",
+                needs: "Nothing. Play by touching the game; press the Home button on the screen to come back."),
     ]
 
     /// Consoles Kestrel Lab can't run yet, and why, so players know they aren't missing a setting.

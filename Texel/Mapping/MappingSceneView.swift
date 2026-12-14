@@ -204,7 +204,7 @@ struct MappingSceneView: UIViewRepresentable {
             // The extras batch: joysticks as the simplest pad, the shooters as twin sticks.
             case .fmTowns, .bbcMicro, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .dice: .nintendo
             case .commanderX16, .freeGames: .superNintendo
-            case .ti83, .gameMusic: .handheld
+            case .ti83, .gameMusic, .iphoneOS: .handheld
             case .doom3, .quake2: .playStation
             }
         }

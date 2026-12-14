@@ -124,6 +124,7 @@ extension GameSystem {
         case .quake2: return SystemPickerFacts("id Software", 1997, ["quake 2"])
         case .freeGames: return SystemPickerFacts(nil, nil, ["mr boom", "2048", "craft", "jump n bump"])
         case .gameMusic: return SystemPickerFacts(nil, nil, ["music", "chiptune", "vgm", "nsf", "spc"])
+        case .iphoneOS: return SystemPickerFacts("Apple", 2008, ["iphone", "ipod touch", "ipa", "ios"])
         }
     }
 

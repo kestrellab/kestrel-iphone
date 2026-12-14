@@ -151,6 +151,7 @@ enum RomIdentifier {
         .enterprise: ["img", "dsk", "tap", "dtf", "trn", "128"], .cassetteVision: ["bin777", "ptn777"], .ti83: ["8xp", "8xk", "8xg"],
         .dice: ["dmy", "zip"], .doom3: ["pk4"], .quake2: ["pak"], .freeGames: ["mrboom", "jnb", "craft", "2048"],
         .gameMusic: ["ay", "gbs", "gym", "hes", "kss", "nsf", "nsfe", "sap", "spc", "vgm", "vgz"],
+        .iphoneOS: ["ipa"],
     ]
 
     /// The consoles whose engines open this kind of file, in library order.

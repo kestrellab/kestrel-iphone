@@ -38,4 +38,5 @@ the cartridge, not the consoles' own system files.
 | `atari5200/stir.a52` | 5c786c3fd871bbc15fa6de13c6a09c4990368ae4 |
 | `neoGeo/stir.neo` | bf01466cdeacffcd1d838169735e985d279bcccf |
 | `neoGeo/aes.zip` (a stand-in AES BIOS of ours) | b63c7bc86abdd89c6339093d215128cffaedf773 |
+| `gamecube/stir.dol` | d40b197462e4f4692fd5020d02c14160e3a132fb |
 | `segaCD/stir.iso` | 236eb4876c96b6f6f2098d0b274e3edca6f5b481 |

@@ -165,10 +165,11 @@ final class PCNetplay {
             do {
                 let identity = try Self.identity(of: file, cacheKey: key)
                 let info = PCNetplayGame(title: gameTitle, system: system, sha256: identity.sha256, contentKey: identity.contentKey,
-                                         size: identity.size, core: kind.rawValue, options: [:])
+                                         size: identity.size, core: kind.rawValue,
+                                         options: Self.biosOptions(GameSystem(rawValue: system)))
                 var offer = info
                 offer.build = Self.builds[kind]
-                offer.bios = Self.biosFingerprints(GameSystem(rawValue: system), file: file)
+                offer.bios = Self.biosFingerprints(GameSystem(rawValue: system), options: offer.options)
                 let session = try await PCNetplaySession.host(game: offer, name: name)
                 await MainActor.run {
                     guard current == self.attempt, self.stage == .opening else { session.dispose(); return }
@@ -492,28 +493,56 @@ final class PCNetplay {
 
     // MARK: System files (online-cores.md section 2)
 
-    /// The system files the host's core reads, by name and fingerprint. Neo Geo: aes.zip on the home console, else
-    /// neogeo.zip (NeoGeo.coreOptions picks the console the same way).
-    static func biosFingerprints(_ system: GameSystem?, file: URL) -> [(name: String, sha256: String)] {
-        guard system == .neoGeo else { return [] }
-        NeoGeo.linkSharedBIOS()
-        let name = NeoGeo.hasBIOS("aes.zip") ? "aes.zip" : "neogeo.zip"
-        guard let sha = sha256(of: NeoGeo.systemFolder.appending(path: name)) else { return [] }
-        return [(name, sha)]
+    /// The system files each console's core reads with these options (kestrel-android docs/online-cores.md, section 2), the
+    /// same lists as Android's OnlinePlay.biosNames: one list of names for each file it needs, in the order the core tries
+    /// them; the first one present counts. Neo Geo: aes.zip on the home console, else neogeo.zip. Atari 5200: the player's
+    /// 5200.rom only when the room runs it, else the core's built-in Altirra OS, which every device has.
+    static func biosNames(_ system: GameSystem, options: [String: String]) -> [[String]] {
+        switch system {
+        case .colecoVision: return [["colecovision.rom", "coleco.rom"]]
+        case .intellivision: return [["exec.bin"], ["grom.bin"]]
+        case .neoGeo: return [[options["geolith_system_type"] == "aes" ? "aes.zip" : "neogeo.zip"]]
+        case .atari5200: return options["a5200_bios"] == "official" ? [["5200.rom"]] : []
+        default: return []
+        }
     }
 
-    /// Why this phone can't join with the host's system files, or nil. A file counts only under the host's name: the
-    /// player's files are never renamed.
+    /// The host's options that pick which system file its core reads, sent in the offer so every joiner's core reads the
+    /// same one (a joiner runs exactly the host's options). The same choices as NeoGeo.coreOptions and LibretroHost's a5200.
+    static func biosOptions(_ system: GameSystem?) -> [String: String] {
+        switch system {
+        case .neoGeo:
+            NeoGeo.linkSharedBIOS()
+            return ["geolith_system_type": NeoGeo.hasBIOS("aes.zip") ? "aes" : "mvs"]
+        case .atari5200:
+            return ["a5200_bios": FileManager.default.fileExists(atPath: systemFolder.appending(path: "5200.rom").path) ? "official" : "internal"]
+        default: return [:]
+        }
+    }
+
+    private static var systemFolder: URL { URL.applicationSupportDirectory.appending(path: "System", directoryHint: .isDirectory) }
+
+    /// The system files the host's core reads, by name and fingerprint.
+    static func biosFingerprints(_ system: GameSystem?, options: [String: String]) -> [(name: String, sha256: String)] {
+        guard let system else { return [] }
+        if system == .neoGeo { NeoGeo.linkSharedBIOS() }
+        return biosNames(system, options: options).compactMap { names in
+            names.lazy.compactMap { name in sha256(of: systemFolder.appending(path: name)).map { (name: name, sha256: $0) } }.first
+        }
+    }
+
+    /// Why this phone can't join with the host's system files, or nil. Only a file under the name the core reads first
+    /// counts: the player's files are never renamed.
     static func biosProblem(_ system: GameSystem, wanted: PCNetplayGame) -> String? {
-        guard system == .neoGeo else { return nil }
-        NeoGeo.linkSharedBIOS()
-        for theirs in wanted.bios {
-            let mine = NeoGeo.systemFolder.appending(path: theirs.name)
-            guard FileManager.default.fileExists(atPath: mine.path) else {
+        if system == .neoGeo { NeoGeo.linkSharedBIOS() }
+        let hosts = Dictionary(wanted.bios.map { ($0.name.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        for names in biosNames(system, options: wanted.options) {
+            guard let theirs = names.lazy.compactMap({ hosts[$0] }).first else { continue }
+            guard let mine = names.first(where: { FileManager.default.fileExists(atPath: systemFolder.appending(path: $0).path) }) else {
                 return String(format: "Your friend's %@ uses the system file %@. Add your own copy in Settings › System files, then join again.".localized, system.name, theirs.name)
             }
-            if sha256(of: mine) != theirs.sha256 {
-                return String(format: "Your %@ isn't the same as your friend's, so your games would drift apart. Both of you need the same system file.".localized, theirs.name)
+            if mine.caseInsensitiveCompare(theirs.name) != .orderedSame || sha256(of: systemFolder.appending(path: mine)) != theirs.sha256 {
+                return String(format: "Your %@ isn't the same as your friend's, so your games would drift apart. Both of you need the same system file.".localized, mine)
             }
         }
         return nil

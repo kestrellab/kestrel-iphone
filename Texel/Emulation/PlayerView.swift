@@ -524,7 +524,7 @@ struct PlayerView: View {
         }.texelEnvironment() }
         .onChange(of: NetplayLobby.shared.gameToOpen) { _, id in startMatchIfReady(id) }
         .onChange(of: PCNetplay.shared.gameToOpen) { _, id in startPCRoomIfReady(id) }
-        .onChange(of: PCNetplay.shared.matchRestart) { _, _ in restartForPCMatch() }
+        .modifier(PCMatchRestartWatch(restart: restartForPCMatch))
         .onChange(of: PCNetplay.shared.stage) { old, stage in
             if old == .playing, case .ended(let message) = stage, PCNetplay.shared.gameID == nil || PCNetplay.shared.gameID == game.id {
                 show(message + " " + "Playing on alone.".localized, seconds: 6)
@@ -1991,5 +1991,15 @@ private struct ScreenEffectSlowdownBanner: View {
             guard (try? await Task.sleep(for: .seconds(15))) != nil else { return }
             timeOut()
         }
+    }
+}
+
+/// Starts the game on screen again when a room's large-console match asks (PCNetplay.matchRestart). A modifier of its
+/// own keeps PlayerView's long chain quick to type-check.
+private struct PCMatchRestartWatch: ViewModifier {
+    let restart: () -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: PCNetplay.shared.matchRestart) { _, _ in restart() }
     }
 }

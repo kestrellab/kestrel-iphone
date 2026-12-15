@@ -40,6 +40,10 @@ struct CoverPickerSheet: View {
     @State private var photo: PhotosPickerItem?
     @State private var resetting = false
     @State private var resetNote: String?
+    /// The name in the search field, and the one last searched for (nil: the game's own name).
+    @State private var searchText = ""
+    @State private var searchedName: String?
+    @FocusState private var searchFocused: Bool
 
     init(game: Game, initialSlot: ArtKind = .wide) {
         self.game = game
@@ -93,6 +97,7 @@ struct CoverPickerSheet: View {
                     .pickerStyle(.segmented)
                     .padPicker("slot", style: .ring(cornerRadius: 9), selection: $slot, values: Array(ArtKind.allCases))
                     Text(slotNote.localized).font(.footnote).foregroundStyle(.secondary)
+                    searchRow
                     resetRow
                     catalog
                 }
@@ -106,6 +111,7 @@ struct CoverPickerSheet: View {
             .padFocusScope("artwork", initial: "slot", suspended: showSaveError, back: { dismiss() })
         }
         .task(id: slot) { await load(slot) }
+        .onAppear { if searchText.isEmpty { searchText = library.catalogTitle(for: game) } }
         .onChange(of: photo) { _, item in
             guard let item else { return }
             let destination = slot
@@ -126,6 +132,36 @@ struct CoverPickerSheet: View {
         } message: {
             Text("Try the image again or choose another cover.")
         }
+    }
+
+    /// A name to look the artwork up by, for games whose file name the catalogs don't know.
+    private var searchRow: some View {
+        HStack(spacing: 10) {
+            TextField("Name to search for", text: $searchText)
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($searchFocused)
+                .onSubmit { search() }
+                .accessibilityIdentifier("artworkSearchField")
+            Button("Search") { search() }
+                .buttonStyle(.bordered)
+                .disabled(searchText.trimmingCharacters(in: .whitespaces).isEmpty)
+                .padFocusable("search", cornerRadius: 8) { search() }
+        }
+    }
+
+    /// Looks every shape up again under the typed name.
+    private func search() {
+        let name = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        searchFocused = false
+        searchedName = name
+        choices.removeAll()
+        failedThumbnails.removeAll()
+        let requested = slot
+        Task { await load(requested) }
     }
 
     /// Drops the player's own picks for every shape and fetches the automatic artwork again.
@@ -153,8 +189,13 @@ struct CoverPickerSheet: View {
         if let options = choices[slot] {
             let visible = options.filter { !failedThumbnails.contains($0.url) }
             if visible.isEmpty {
-                Text("No choices loaded for this artwork. Try again or choose from Photos.")
-                    .font(.callout).foregroundStyle(.secondary)
+                if let searchedName {
+                    Text("No artwork of this shape was found for “\(searchedName)”. Try a shorter name, or the one it has in another country.")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Text("No choices loaded for this artwork. Search for another name, try again or choose from Photos.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 Button("Try again") { retry() }
                     .padFocusable("retry", cornerRadius: 8) { retry() }
             } else {
@@ -243,9 +284,11 @@ struct CoverPickerSheet: View {
 
     private func load(_ requested: ArtKind) async {
         guard choices[requested] == nil else { return }
-        let options = await CoverArt.shared.options(for: requested, originalName: game.originalName ?? game.title,
-                                                    title: library.catalogTitle(for: game), system: game.system)
-        guard !Task.isCancelled else { return }
+        let name = searchedName
+        let options = await CoverArt.shared.options(for: requested, originalName: name ?? game.originalName ?? game.title,
+                                                    title: name ?? library.catalogTitle(for: game), system: game.system)
+        // A newer search replaced this one while it was running.
+        guard !Task.isCancelled, name == searchedName else { return }
         choices[requested] = options
     }
 

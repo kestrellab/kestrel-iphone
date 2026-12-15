@@ -1,0 +1,78 @@
+diff --git a/src/frameworks/game_kit.rs b/src/frameworks/game_kit.rs
+index fe28e04..0616ccf 100644
+--- a/src/frameworks/game_kit.rs
++++ b/src/frameworks/game_kit.rs
+@@ -15,6 +15,7 @@ mod gk_local_player;
+ mod gk_peer_picker_controller;
+ mod gk_score;
+ mod gk_session;
++mod gk_view_controllers;
+ 
+ pub const DYLIB: crate::dyld::HostDylib = crate::dyld::HostDylib {
+     path: "/System/Library/Frameworks/GameKit.framework/GameKit",
+@@ -25,6 +26,7 @@ pub const DYLIB: crate::dyld::HostDylib = crate::dyld::HostDylib {
+         gk_peer_picker_controller::CLASSES,
+         gk_score::CLASSES,
+         gk_session::CLASSES,
++        gk_view_controllers::CLASSES,
+     ],
+     constant_exports: &[gk_local_player::CONSTANTS, gk_session::CONSTANTS],
+     function_exports: &[],
+diff --git a/src/frameworks/game_kit/gk_view_controllers.rs b/src/frameworks/game_kit/gk_view_controllers.rs
+new file mode 100644
+index 0000000..750b461
+--- /dev/null
++++ b/src/frameworks/game_kit/gk_view_controllers.rs
+@@ -0,0 +1,37 @@
++/*
++ * This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
++ */
++//! `GKLeaderboardViewController` and `GKAchievementViewController`.
++//!
++//! There is no Game Center here, so these screens are never made: `alloc`
++//! gives nil, every message to it does nothing, and presenting it (see
++//! `UIViewController`'s `presentModalViewController:animated:`) is skipped.
++//! Games that open them from a button carry on as if it was closed at once.
++
++use crate::objc::{id, nil, objc_classes, ClassExports, NSZonePtr};
++
++pub const CLASSES: ClassExports = objc_classes! {
++
++(env, this, _cmd);
++
++@implementation GKLeaderboardViewController: NSObject
++
+++ (id)allocWithZone:(NSZonePtr)_zone {
++    log!("[GKLeaderboardViewController alloc]: no Game Center, so no leaderboard screen");
++    nil
++}
++
++@end
++
++@implementation GKAchievementViewController: NSObject
++
+++ (id)allocWithZone:(NSZonePtr)_zone {
++    log!("[GKAchievementViewController alloc]: no Game Center, so no achievements screen");
++    nil
++}
++
++@end
++
++};
+diff --git a/src/frameworks/uikit/ui_view_controller.rs b/src/frameworks/uikit/ui_view_controller.rs
+index a90040d..5de0461 100644
+--- a/src/frameworks/uikit/ui_view_controller.rs
++++ b/src/frameworks/uikit/ui_view_controller.rs
+@@ -395,6 +395,10 @@ pub const CLASSES: ClassExports = objc_classes! {
+ // slide animation: it appears and disappears at once.
+ - (())presentModalViewController:(id)modal // UIViewController*
+                          animated:(bool)animated {
++    if modal == nil {
++        log!("Warning: {:?} was asked to present nothing; ignored", this);
++        return;
++    }
+     if env.objc.borrow::<UIViewControllerHostObject>(this).modal_view_controller != nil {
+         log!("Warning: {:?} is already presenting a modal view controller", this);
+         return;

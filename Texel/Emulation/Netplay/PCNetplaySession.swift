@@ -6,6 +6,12 @@ import Foundation
 // hub. Separate from the Game Center netplay (NetplayLobby, NetplayEngine), which two phones use with each other.
 // Every packet here must stay byte for byte what NetplaySession.cs sends and reads.
 
+
+/// Room events go to kestrel-log.txt (Files › On My iPhone › Kestrel Lab), so why a room ended can be read afterwards.
+fileprivate func roomLog(_ format: String, _ args: CVarArg...) {
+    KestrelLog.write("online room: " + String(format: format, arguments: args))
+}
+
 /// What the host plays: the joiner needs the same game, core and core options (the PC's NetplayGame record).
 struct PCNetplayGame: Equatable {
     var title: String
@@ -657,12 +663,14 @@ final class PCNetplaySession: @unchecked Sendable {
             gameKnown.finish(.failure(PCNetplayError(why)))
         case "hello" where isHost:
             if let peer = peers.compactMap({ $0 }).first(where: { $0.lobbyID == from }) {
+                roomLog("%@ said hello", peer.name)
                 peer.candidates = Self.parseCandidates(data["candidates"])
                 peer.probingUntil = Self.now + 25
                 permit = peer.candidates
             }
         case "no" where isHost:
             if let peer = peers.compactMap({ $0 }).first(where: { $0.lobbyID == from }) {
+                roomLog("%@ declined: %@ (%@)", peer.name, data["why"] as? String ?? "", data["code"] as? String ?? "")
                 peers[peer.slot] = nil
                 if data["code"] as? String == "core" {
                     // This phone has one build per console, so it can't change to theirs.
@@ -703,7 +711,7 @@ final class PCNetplaySession: @unchecked Sendable {
             group.enter()
             DispatchQueue.global(qos: .userInitiated).async {
                 let relay = socket.allocate(server, username: turn.user, password: turn.password)
-                NSLog("kestrel pc-netplay: %@", relay != nil ? "relay ready" : "the relay didn't answer")
+                roomLog("%@", relay != nil ? "relay ready" : "the relay didn't answer")
                 group.leave()
             }
             break
@@ -766,7 +774,7 @@ final class PCNetplaySession: @unchecked Sendable {
             let first = peer.path == nil
             peer.path = from
             peer.relay = relayed
-            NSLog("kestrel pc-netplay: %@ %@ %@", first ? "connected to" : "found a direct path to", peer.name, relayed ? "through the relay" : "directly")
+            roomLog("%@ %@ %@", first ? "connected to" : "found a direct path to", peer.name, relayed ? "through the relay" : "directly")
         }
         let body = Array(data[7...])
         switch kind {
@@ -918,7 +926,7 @@ final class PCNetplaySession: @unchecked Sendable {
             let helped = frame - peer.differed > Self.checkEvery * 3 / 2
             peer.differed = frame
             if Self.now - lastResync > 3, peer.patience.allows(helped: helped, now: Self.now) {
-                NSLog("kestrel pc-netplay: %@'s game drifted; sending it again", peer.name)
+                roomLog("%@'s game drifted; sending it again", peer.name)
                 resync()
             }
         case Self.msgLeave:
@@ -1001,7 +1009,7 @@ final class PCNetplaySession: @unchecked Sendable {
                 peer.outbox.append(chunk)
             }
         }
-        NSLog("kestrel pc-netplay: sending the game (%d KB, %d KB packed)", state.count / 1024, packed.count / 1024)
+        roomLog("sending the game (%d KB, %d KB packed)", state.count / 1024, packed.count / 1024)
         maybeGo()
     }
 
@@ -1047,7 +1055,7 @@ final class PCNetplaySession: @unchecked Sendable {
                 peer.outbox.append(chunk)
             }
         }
-        NSLog("kestrel pc-netplay: starting the match (%d files, %d KB, %d KB packed)", files.count, whole.count / 1024, packed.count / 1024)
+        roomLog("starting the match (%d files, %d KB, %d KB packed)", files.count, whole.count / 1024, packed.count / 1024)
         restartFor = (taken, files, clock)
     }
 
@@ -1441,7 +1449,7 @@ final class PCNetplaySession: @unchecked Sendable {
         hostChecks[at] = nil
         if mine == theirs {
             matched = true
-            if at % (Self.checkEvery * 4) == 0 { NSLog("kestrel pc-netplay: in step at frame %d", at) }
+            if at % (Self.checkEvery * 4) == 0 { roomLog("in step at frame %d", at) }
             return
         }
         // A large console's game is never sent again: the match is over.
@@ -1451,7 +1459,7 @@ final class PCNetplaySession: @unchecked Sendable {
         }
         guard let host = peers[0], patience.allows(helped: matched, now: Self.now) else { return }
         matched = false
-        NSLog("kestrel pc-netplay: this phone's game drifted at frame %d; asking the host to send it again", at)
+        roomLog("this phone's game drifted at frame %d; asking the host to send it again", at)
         host.outbox.append([Self.msgResync])
     }
 
@@ -1561,7 +1569,7 @@ final class PCNetplaySession: @unchecked Sendable {
 
     private func end(_ why: String) {
         if closed { return }
-        NSLog("kestrel pc-netplay: %@", why)
+        roomLog("%@", why)
         gameKnown.finish(.failure(PCNetplayError(why)))
         dispose()
         DispatchQueue.main.async { self.onEnded?(why) }

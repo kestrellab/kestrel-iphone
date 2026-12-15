@@ -190,7 +190,7 @@ final class PCNetplay {
                 let identity = try Self.identity(of: file, cacheKey: key)
                 let info = PCNetplayGame(title: gameTitle, system: system, sha256: identity.sha256, contentKey: identity.contentKey,
                                          size: identity.size, core: kind.rawValue,
-                                         options: Self.biosOptions(GameSystem(rawValue: system)))
+                                         options: Self.announcedOptions(GameSystem(rawValue: system)))
                 var offer = info
                 offer.build = Self.builds[kind]
                 offer.bios = Self.biosFingerprints(GameSystem(rawValue: system), options: offer.options)
@@ -599,6 +599,15 @@ final class PCNetplay {
             return ["a5200_bios": FileManager.default.fileExists(atPath: systemFolder.appending(path: "5200.rom").path) ? "official" : "internal"]
         default: return [:]
         }
+    }
+
+    /// What a host announces in game.options: the options that pick its system file, and the room's forced options, as
+    /// Android and the PC announce them (theirs are every option with the room's on top), so a guest that applies only
+    /// the host's options still runs the room's.
+    static func announcedOptions(_ system: GameSystem?) -> [String: String] {
+        var options = biosOptions(system)
+        if let system, let forced = roomOptions[system] { options.merge(forced) { _, room in room } }
+        return options
     }
 
     private static var systemFolder: URL { URL.applicationSupportDirectory.appending(path: "System", directoryHint: .isDirectory) }

@@ -5,44 +5,94 @@ Kestrel Lab: a game closed before its first frame (a guest restarting for a matc
    taken down only on the thread that set them up (MemTools.cpp).
 2. The core stayed Starting, and the next game's boot read the PowerPC core that was never set up (UpdateTitle).
    It goes back to Uninitialized (Core.cpp, Boot.cpp).
+3. What the boot set up before its first frame stayed behind, so the next boot in the process differed from a first
+   one: the CoreTiming events the video backend registers while the game loads (the next boot registered
+   CPInterrupt and SetTokenFinish again, "already registered"), and SYSCONF control, which BootCore gives to the
+   guest (the next boot found it given already). The unload now undoes them as a normal end does (CoreTiming's
+   events dropped as CoreTiming::Shutdown does, then BootManager::RestoreConfig), before the config is shut down.
+4. The OpenGL backend read the driver's known bugs before it had looked the driver up (InitDriverInfo came only
+   with OGLGfx), so the first game in a process set itself up without them and every later game with them (on
+   Qualcomm: primitive restart). The driver is looked up first (OGLConfig.cpp). Pictures only.
 
-Shutdown only: no change to emulation.
+5. CoreTiming::Init set the first slice's downcount before it read the clock factor, so it used the factor the
+   previous game had left: 0 in the first GameCube or Wii game of a process. That game's first slice (20000 cycles)
+   then went by without the CPU running, and every later game in the process ran 20000 cycles ahead of it: an online
+   match between a device whose match boot was its first game and one that had played before differed in memory
+   from the first check. The downcount now comes after the factor (CoreTiming.cpp), so every boot starts as later
+   ones did. Online play: both sides need this.
+
+1 to 4 are shutdown and set-up only. 5 changes the first game of a process to match every later one.
 
 diff --git a/Source/Core/Core/Core.cpp b/Source/Core/Core/Core.cpp
-index 4f70022..5f95a34 100644
+index b15e473..843aa7d 100644
 --- a/Source/Core/Core/Core.cpp
 +++ b/Source/Core/Core/Core.cpp
-@@ -1175,6 +1175,18 @@ CPUThreadGuard::~CPUThreadGuard()
+@@ -1179,6 +1179,31 @@ CPUThreadGuard::~CPUThreadGuard()
  }
  
  #ifdef __LIBRETRO__
-+// Kestrel Lab: a game unloaded before retro_run started its emulation thread. Init left the core Starting, which
-+// the next game's boot takes for a running core (SetRunningGameMetadata then calls UpdateTitle, which reads the
-+// PowerPC core that was never set up). Nothing else was started, so the core simply goes back to Uninitialized.
-+void AbandonUnstartedBoot()
++// Kestrel Lab: a game unloaded before retro_run started its emulation thread. What a normal end undoes
++// (EmuThread's HW::Shutdown, then BootManager::RestoreConfig) is undone here, so that the next boot in this
++// process starts as the first one did:
++// - Init left the core Starting, which the next boot takes for a running core (SetRunningGameMetadata then calls
++//   UpdateTitle, which reads the PowerPC core that was never set up): it goes back to Uninitialized;
++// - the CoreTiming events the video backend registered while the game loaded (CPInterrupt, SetTokenFinish) are
++//   dropped, as CoreTiming::Shutdown drops them, instead of being registered a second time by the next boot;
++// - BootCore gave SYSCONF control to the guest: it comes back, with the Wii root and the run's config layers.
++// From retro_unload_game, before UICommon::Shutdown (the config must still be there). True if it abandoned a boot.
++bool AbandonUnstartedBoot(Core::System& system)
 +{
-+  std::lock_guard lock(s_core_mutex);
-+  if (s_state.load() != State::Starting || s_emu_thread.joinable())
-+    return;
-+  s_state.store(State::Uninitialized);
-+  g_boot_params.reset();
++  {
++    std::lock_guard lock(s_core_mutex);
++    if (s_state.load() != State::Starting || s_emu_thread.joinable())
++      return false;
++    s_state.store(State::Uninitialized);
++    g_boot_params.reset();
++  }
++  auto& core_timing = system.GetCoreTiming();
++  core_timing.ClearPendingEvents();
++  core_timing.UnregisterAllEvents();
++  BootManager::RestoreConfig();
++  return true;
 +}
 +
  void SingleCorePostRunShutdown()
  {
  #ifdef USE_MEMORYWATCHER
 diff --git a/Source/Core/Core/Core.h b/Source/Core/Core/Core.h
-index 7af6cad..2dca49e 100644
+index 7af6cad..46f3fd6 100644
 --- a/Source/Core/Core/Core.h
 +++ b/Source/Core/Core/Core.h
 @@ -198,6 +198,7 @@ void UpdateTitle(Core::System& system);
    void EmuThread(Core::System& system, std::unique_ptr<BootParameters> boot,
                   WindowSystemInfo wsi);
    void SingleCorePostRunShutdown();
-+  void AbandonUnstartedBoot();
++  bool AbandonUnstartedBoot(Core::System& system);
    extern std::unique_ptr<BootParameters> g_boot_params;
    extern std::thread s_emu_thread;
    extern bool s_frame_step;
+diff --git a/Source/Core/Core/CoreTiming.cpp b/Source/Core/Core/CoreTiming.cpp
+index 1fa39d7..844d7ec 100644
+--- a/Source/Core/Core/CoreTiming.cpp
++++ b/Source/Core/Core/CoreTiming.cpp
+@@ -84,7 +84,6 @@ void CoreTimingManager::UnregisterAllEvents()
+ 
+ void CoreTimingManager::Init()
+ {
+-  m_system.GetPPCState().downcount = CyclesToDowncount(MAX_SLICE_LENGTH);
+   m_globals.slice_length = MAX_SLICE_LENGTH;
+   m_globals.global_timer = 0;
+   m_idled_cycles = 0;
+@@ -107,6 +106,9 @@ void CoreTimingManager::Init()
+ 
+   m_last_oc_factor = m_config_oc_factor;
+   m_globals.last_OC_factor_inverted = m_config_oc_inv_factor;
++  // Kestrel Lab: the first slice's downcount comes from the factor just read. Set before it, it used the factor
++  // the previous game left: 0 in a process's first game, whose first slice then went by without the CPU running.
++  m_system.GetPPCState().downcount = CyclesToDowncount(MAX_SLICE_LENGTH);
+ 
+   m_core_state_changed_hook = Core::AddOnStateChangedCallback([this](Core::State state) {
+     if (state == Core::State::Running)
 diff --git a/Source/Core/Core/MemTools.cpp b/Source/Core/Core/MemTools.cpp
 index 871bb3f..c01244b 100644
 --- a/Source/Core/Core/MemTools.cpp
@@ -132,19 +182,44 @@ index 871bb3f..c01244b 100644
  #ifdef __APPLE__
    sigaction(SIGBUS, &old_sa_bus, nullptr);
 diff --git a/Source/Core/DolphinLibretro/Boot.cpp b/Source/Core/DolphinLibretro/Boot.cpp
-index 24b8976..6c2fb63 100644
+index 24b8976..36ae82f 100644
 --- a/Source/Core/DolphinLibretro/Boot.cpp
 +++ b/Source/Core/DolphinLibretro/Boot.cpp
-@@ -1001,6 +1001,12 @@ void retro_unload_game(void)
+@@ -982,6 +982,13 @@ void retro_unload_game(void)
+   // these are disabled in Shutdown on fullscreen/window toggle
+   system.GetFifo().Shutdown();
+ 
++  // Kestrel Lab: a game closed before its first frame never started its emulation thread. The core goes back to
++  // Uninitialized, drops what it was to boot (and the disc that holds open) and undoes what its boot set up
++  // (CoreTiming's events, SYSCONF control, the run's config), before the config itself is shut down below. The
++  // next game starts its thread, and boots as a first game would.
++  if (!Libretro::g_emuthread_launched && Core::AbandonUnstartedBoot(system))
++    INFO_LOG_FMT(BOOT, "Closed before its first frame: the boot was undone");
++
+   // Rest of shutdown
+   g_context_status.MarkUnitialized();
+   Libretro::Input::Shutdown();
+@@ -1001,6 +1008,8 @@ void retro_unload_game(void)
    Core::UndeclareAsCPUThread();
    Core::UndeclareAsGPUThread();
    Libretro::ResetDiskControlState();
 +
-+  // Kestrel Lab: a game closed before its first frame never started its emulation thread. The core goes back to
-+  // Uninitialized and drops what it was to boot (and the disc that holds open), and the next game starts its thread.
-+  if (!Libretro::g_emuthread_launched)
-+    Core::AbandonUnstartedBoot();
 +  Libretro::g_emuthread_launched = false;
  }
  
  namespace Libretro
+diff --git a/Source/Core/VideoBackends/OGL/OGLConfig.cpp b/Source/Core/VideoBackends/OGL/OGLConfig.cpp
+index e20bf10..3e19bc4 100644
+--- a/Source/Core/VideoBackends/OGL/OGLConfig.cpp
++++ b/Source/Core/VideoBackends/OGL/OGLConfig.cpp
+@@ -226,6 +226,10 @@ bool PopulateConfig(GLContext* m_main_gl_context)
+   g_ogl_config.gl_vendor = (const char*)glGetString(GL_VENDOR);
+   g_ogl_config.gl_renderer = (const char*)glGetString(GL_RENDERER);
+   g_ogl_config.gl_version = (const char*)glGetString(GL_VERSION);
++  // Kestrel Lab: the driver's known bugs before the checks below read them (HasBug). OGLGfx did this only
++  // afterwards, so the first game in a process took no notice of them and every later one did: a game started a
++  // second time in the same process (a room's match) set itself up differently from the first.
++  InitDriverInfo();
+ 
+   if (!m_main_gl_context->IsGLES())
+   {

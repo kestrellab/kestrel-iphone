@@ -49,6 +49,14 @@ final class PCNetplay {
     /// The game on screen is restarting into the room (PlayerView): its stop isn't the end of the room.
     @ObservationIgnored private var restarting = false
     @ObservationIgnored private var attempt = 0
+    /// A large console's match about to start: the game on screen starts again from cold with it (PlayerView watches
+    /// `matchRestart`). Cleared once the game has started.
+    @ObservationIgnored private var matchStart: MatchStart?
+    /// Goes up each time a match asks the game on screen to start again.
+    private(set) var matchRestart = 0
+    /// The folder a match's memory card plays from, kept until that game closes: the host's saves go back to its card
+    /// then, and a guest's are dropped.
+    @ObservationIgnored private var matchSaves: (gameID: UUID, folder: URL, host: Bool)?
 
     private init() {}
 
@@ -77,6 +85,9 @@ final class PCNetplay {
         .pcEngine: .pceFast, .ngp: .ngp, .wonderSwan: .wswan, .lynx: .handy, .virtualBoy: .vb, .atari7800: .prosystem,
         .atari2600: .stella, .colecoVision: .gearcoleco, .intellivision: .freeintv, .atari5200: .a5200,
         .msx: .blueMSX, .ps1: .pcsx, .neoGeo: .geolith, .segaCD: .clownmdemu,
+        // GameCube: the large way (PCNetplaySession, message 20): every device starts the game again from the host's
+        // memory card saves and clock, as its states are too large to send. Wii stays out.
+        .gamecube: .dolphin,
     ]
 
     /// Each room core's build (kestrel-android docs/online-cores.md, section 1), the same text on Android and Windows:
@@ -101,16 +112,26 @@ final class PCNetplay {
         .blueMSX: "bluemsx_libretro@75de53a3+k1:interp",
         .pcsx: "pcsx_rearmed_libretro@7b0e8f8f+k1:interp",
         .geolith: "geolith_libretro@b165a0df+k1:interp",
+        // Dolphin's k1: the determinism patch (dolphin-0010), the interpreter's (0003, 0005) and 0006, the same in all three apps.
+        .dolphin: "dolphin_libretro@0863ee37+k1:interp",
     ]
 
     /// Options every player's game runs with in a room of this console, whatever each player chose: PlayStation on the
     /// interpreter and the core's own BIOS (kestrel-android docs/online-cores.md, section 6), so no BIOS file has to match.
     static let roomOptions: [GameSystem: [String: String]] = [
         .ps1: ["pcsx_rearmed_drc": "disabled", "pcsx_rearmed_bios": "HLE"],
+        // GameCube (section 6, Android's OnlinePlay.roomOptions): the cached interpreter on one thread, the sound chip's
+        // program read rather than run, nothing the graphics chip draws read back by the game, and nothing that lets one
+        // device run ahead of another.
+        .gamecube: ["dolphin_cpu_core": "5", "dolphin_main_cpu_thread": "disabled", "dolphin_dsp_hle": "enabled",
+                    "dolphin_dsp_jit": "disabled", "dolphin_fast_disc_speed": "disabled", "dolphin_vi_skip": "disabled",
+                    "dolphin_cheats_enabled": "disabled", "dolphin_gc_sp1": "255", "dolphin_skip_gc_bios": "enabled",
+                    "dolphin_emulation_speed": "1.0", "dolphin_efb_access_enable": "disabled", "dolphin_bbox_enabled": "disabled",
+                    "dolphin_per_queries_enable": "disabled", "dolphin_efb_to_texture": "enabled", "dolphin_xfb_to_texture_enable": "enabled"],
     ]
 
     /// Consoles first played online in welcome version 2: a host that names no build is an older app, with other cores.
-    private static let needsBuild: Set<GameSystem> = [.atari2600, .colecoVision, .intellivision, .atari5200, .msx, .ps1, .neoGeo, .segaCD]
+    private static let needsBuild: Set<GameSystem> = [.atari2600, .colecoVision, .intellivision, .atari5200, .msx, .ps1, .neoGeo, .segaCD, .gamecube]
 
     static func supports(_ game: Game, file: URL?) -> Bool {
         // The game's own core choice doesn't matter: the room plays on the shared core for that session only, and the
@@ -128,6 +149,9 @@ final class PCNetplay {
         // tracks, or one image, never .chd (which the others key differently) or a list of discs.
         if game.system == .neoGeo { return ext != "neo" }
         if game.system == .segaCD { return ext == "chd" || ext == "m3u" }
+        // GameCube: one disc image in a format Android reads as it is (its whole file is the key on both), and whose
+        // header names the game's memory card saves. Not a list of discs (.m3u), nor .tgc, .elf or .dol.
+        if game.system == .gamecube { return !["iso", "gcm", "ciso", "gcz", "rvz", "wia"].contains(ext) }
         guard game.system == .pcEngine else { return false }
         return ["cue", "chd", "ccd", "iso", "m3u", "toc"].contains(ext)
     }
@@ -339,6 +363,19 @@ final class PCNetplay {
         let isHost: Bool
         /// A joiner's game plays with exactly these core options (the host's).
         let hostOptions: [String: String]
+        /// A large console's match: this start is from cold, with the match's saves and clock.
+        var matchStart: MatchStart? = nil
+    }
+
+    /// What a large console's match starts every device with (kestrel-android docs/online-cores.md, section 4).
+    struct MatchStart {
+        let generation: Int32
+        /// Slot A's folder for the match, holding only the host's saves.
+        let folder: URL
+        /// The console's clock: the host's, in seconds since 1970.
+        let clock: Int64
+        /// The core's save memory, when the host's had any.
+        let battery: Data?
     }
 
     func attachment(for gameID: UUID) -> Attachment? {
@@ -347,14 +384,51 @@ final class PCNetplay {
         case .hosting, .ready, .playing: break
         default: return nil
         }
-        return Attachment(session: session, isHost: isHost, hostOptions: hostOptions)
+        return Attachment(session: session, isHost: isHost, hostOptions: hostOptions, matchStart: matchStart)
     }
 
     /// The game started with the room's session attached.
     func gameStarted(_ gameID: UUID) {
         guard self.gameID == gameID, session != nil else { return }
         restarting = false
+        matchStart = nil
         stage = .playing
+    }
+
+    /// A large console's match begins (PCNetplaySession, message 20): a folder of the match's own holds only the host's
+    /// saves, and the game on screen starts again from cold with it and the host's clock. The player's own card isn't
+    /// touched; a host's match saves go back to it when the game closes.
+    private func startMatch(_ session: PCNetplaySession, generation: Int32, files: [(name: String, data: Data)], clock: Int64) {
+        guard self.session === session, let gameID else { return }
+        // A room has one match (it closes once it begins), so an older folder is a leftover.
+        if let old = matchSaves {
+            try? FileManager.default.removeItem(at: old.folder)
+            matchSaves = nil
+        }
+        guard let folder = NetplaySaves.writeMatchFolder(files.filter { $0.name != "battery" }) else {
+            session.matchFailed()
+            return
+        }
+        matchSaves = (gameID, folder, isHost)
+        matchStart = MatchStart(generation: generation, folder: folder, clock: clock, battery: files.first { $0.name == "battery" }?.data)
+        matchRestart += 1
+        // The game on screen starts again (PlayerView). If nothing does, the match can't begin.
+        let current = attempt
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self, weak session] in
+            guard let self, let session, current == self.attempt, self.matchStart?.generation == generation else { return }
+            self.matchStart = nil
+            session.matchFailed()
+        }
+    }
+
+    /// The game of a match closed for good: a host keeps what the match saved on its card, a guest keeps nothing.
+    private func finishMatchSaves(_ gameID: UUID) {
+        guard let saves = matchSaves, saves.gameID == gameID else { return }
+        matchSaves = nil
+        if saves.host, let library, let game = library.games.first(where: { $0.id == gameID }) {
+            NetplaySaves.copyBack(from: saves.folder, game: game, file: library.fileURL(for: game))
+        }
+        try? FileManager.default.removeItem(at: saves.folder)
     }
 
     /// The game on screen is about to restart into the room (PlayerView).
@@ -362,6 +436,7 @@ final class PCNetplay {
 
     /// The game closed: the room closes with it.
     func gameStopped(_ gameID: UUID) {
+        if !restarting { finishMatchSaves(gameID) }
         guard self.gameID == gameID, !restarting, session != nil else { return }
         leave()
     }
@@ -370,6 +445,7 @@ final class PCNetplay {
     func gameFailed(_ gameID: UUID) {
         guard self.gameID == gameID, session != nil else { return }
         restarting = false
+        matchStart = nil
         if isHost {
             leave()
         } else {
@@ -390,6 +466,7 @@ final class PCNetplay {
         status = nil
         gameID = nil
         restarting = false
+        matchStart = nil
     }
 
     func dismissEnded() {
@@ -416,6 +493,10 @@ final class PCNetplay {
             guard let self, let session, self.session === session else { return }
             self.notice = (text, Date())
             self.refreshStatus()
+        }
+        session.onMatchStart = { [weak self, weak session] generation, files, clock in
+            guard let self, let session else { return }
+            self.startMatch(session, generation: generation, files: files, clock: clock)
         }
         session.onEnded = { [weak self, weak session] why in
             guard let self, let session, self.session === session else { return }

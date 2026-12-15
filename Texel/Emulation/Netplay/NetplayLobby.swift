@@ -648,7 +648,9 @@ private final class NetplayGameKitBridge: NSObject, GKMatchmakerViewControllerDe
 enum NetplaySaves {
     private static var support: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
 
-    private static func cardFolder(game: Game, file: URL) -> (folder: URL, gameCode: String)? {
+    private static func cardFolder(game: Game, file: URL) -> (folder: URL, gameCode: String)? { cardFolder(file: file) }
+
+    private static func cardFolder(file: URL) -> (folder: URL, gameCode: String)? {
         guard let files = GameCubeSaveFiles(disc: file, support: support) else { return nil }
         var url = support
         for component in ["System", "User", "GC", files.suggestedRegion.rawValue, GameCubeSaveFiles.Slot.a.rawValue] {
@@ -659,7 +661,12 @@ enum NetplaySaves {
 
     /// The host's GCI files whose game code matches this disc.
     static func hostGameCubeSaves(game: Game, file: URL) -> [(name: String, data: Data)] {
-        guard let card = cardFolder(game: game, file: file),
+        hostGameCubeSaves(file: file)
+    }
+
+    /// The same, by the disc alone (a room's match, from the emulation thread).
+    static func hostGameCubeSaves(file: URL) -> [(name: String, data: Data)] {
+        guard let card = cardFolder(file: file),
               let names = try? FileManager.default.contentsOfDirectory(atPath: card.folder.path) else { return [] }
         var saves: [(name: String, data: Data)] = []
         for name in names.sorted() where name.lowercased().hasSuffix(".gci") {

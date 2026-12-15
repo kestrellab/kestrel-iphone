@@ -702,6 +702,8 @@ final class EmulatorSession {
     @ObservationIgnored private var pcNetplay: PCNetplaySession?
     @ObservationIgnored fileprivate var pcInputs = [NetInput](repeating: NetInput(), count: PCNetplaySession.maxPlayers)
     @ObservationIgnored private var pcLoads = 0
+    /// The file this game was started from: a GameCube room's host finds its memory card saves by its disc header.
+    @ObservationIgnored private var pcGameFile: URL?
     /// Joined a PC's room: playing the host's game, whose automatic saves aren't kept here. Main thread.
     var joinedPCRoom: Bool { pcAttachment.map { !$0.isHost } ?? false }
 
@@ -975,11 +977,18 @@ final class EmulatorSession {
             // runs them (it sends every option it sets).
             if let pcRoom, pcJoiner { overrides = pcRoom.hostOptions }
             if pcRoom != nil, let forced = PCNetplay.roomOptions[game.system] { overrides.merge(forced) { _, room in room } }
+            // A large console's match (kestrel-android docs/online-cores.md, section 4): what every device sets, so the start
+            // depends on neither this device's clock nor chance. Dolphin reads the clock from the environment below.
+            if let start = pcRoom?.matchStart {
+                overrides["kestrel_seed"] = "1"
+                if kind == .dolphin { overrides["dolphin_netplay_rtc"] = String(start.clock) }
+            }
             LibretroHost.prepare(for: kind, overrides: overrides, netplay: match != nil || pcJoiner, exactOptions: pcJoiner)
             // Controller rumble: the core is offered the rumble interface only when it is on for this game.
             ControllerRumble.shared.begin(on: ControllerRumble.isOn(for: gamePreferences))
             online.apply(kind: kind)
-            Self.setNetplayEnvironment(match, kind: kind)
+            Self.setNetplayEnvironment(match, pcMatch: pcRoom?.matchStart, kind: kind)
+            pcGameFile = fileURL
             // Engines that take the game language from the environment (the Vita's) read it when the game loads.
             if let language = GameLanguage.environment(for: game.system, language: gamePreferences.language(for: game.system)) {
                 setenv(language.name, language.value, 1)
@@ -1160,7 +1169,10 @@ final class EmulatorSession {
                 cheatsAtStart = saved.filter(\.enabled)
             }
             // The guest starts from the host's saves (in the host's first state, or sent with the start).
-            if !netplayGuest { restoreBatterySave() }
+            if let start = pcRoom?.matchStart {
+                // A large console's match: everyone's save memory is the host's, as it sent it.
+                if let battery = start.battery { netplayLoadBattery(battery) }
+            } else if !netplayGuest { restoreBatterySave() }
             if let match {
                 let engine = NetplayEngine(match: match, host: self, send: { NetplayLobby.shared.send($0) },
                                            sendBlob: { NetplayLobby.shared.sendEngineBlob($0, $1) })
@@ -1179,7 +1191,10 @@ final class EmulatorSession {
                 // empty on one side would make the two games read the controllers differently.
                 let device = kind.controllerDevice(for: game.system) ?? RetroDevice.joypad
                 for port in 0..<max(1, playerCount) { core.setControllerPortDevice?(UInt32(port), device) }
-                if pcRoom.isHost {
+                if let start = pcRoom.matchStart {
+                    // Started again for a large console's match: ready before frame 0 (the host's go follows).
+                    pcRoom.session.matchRestarted(start.generation)
+                } else if pcRoom.isHost {
                     // Every option's value as this game runs it, for whoever joins.
                     var effective: [String: String] = [:]
                     for option in LibretroHost.options.options {
@@ -2606,10 +2621,14 @@ extension EmulatorSession: NetplayHost {
 
     /// Dolphin reads these as it boots (Tools/patches/dolphin-0010): the match's shared clock and memory card folder.
     /// Set or cleared on every launch, so a match never leaks into the next game.
-    fileprivate static func setNetplayEnvironment(_ match: NetplayMatch?, kind: LibretroCore.Kind) {
+    /// A room's large-console match (`pcMatch`) sets the same two: the host's clock and slot A's folder of the match.
+    fileprivate static func setNetplayEnvironment(_ match: NetplayMatch?, pcMatch: PCNetplay.MatchStart?, kind: LibretroCore.Kind) {
         if let match, kind == .dolphin {
             setenv("KESTREL_NETPLAY_RTC", String(max(1, match.settings.clock)), 1)
             if let folder = match.saveFolder { setenv("KESTREL_NETPLAY_GCI_A", folder.path, 1) } else { unsetenv("KESTREL_NETPLAY_GCI_A") }
+        } else if let pcMatch, kind == .dolphin {
+            setenv("KESTREL_NETPLAY_RTC", String(max(1, pcMatch.clock)), 1)
+            setenv("KESTREL_NETPLAY_GCI_A", pcMatch.folder.path, 1)
         } else {
             unsetenv("KESTREL_NETPLAY_RTC")
             unsetenv("KESTREL_NETPLAY_GCI_A")
@@ -2679,6 +2698,17 @@ extension EmulatorSession: PCNetplayHost {
     }
 
     func pcNetplayLocalInput() -> NetInput { NetInput(input) }
+
+    /// The saves a large console's match starts from: the core's save memory as "battery" when it has any, and on the
+    /// GameCube slot A's .gci files of this game (the ones the Game Center match sends too, NetplaySaves).
+    func pcNetplaySavePackage() -> [(name: String, data: Data)] {
+        var files: [(name: String, data: Data)] = []
+        if let battery = batteryData(), !battery.isEmpty { files.append(("battery", battery)) }
+        if input.system == .gamecube, let file = pcGameFile {
+            files += NetplaySaves.hostGameCubeSaves(file: file)
+        }
+        return files
+    }
 
     var pcNetplayFps: Double { fps }
 

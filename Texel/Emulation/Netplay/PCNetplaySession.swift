@@ -79,6 +79,10 @@ protocol PCNetplayHost: AnyObject {
     var pcNetplayFps: Double { get }
     /// The console's main memory (RETRO_MEMORY_SYSTEM_RAM), empty when the core gives none: the memory check.
     func pcNetplayMemory() -> UnsafeRawBufferPointer
+    /// A large console, the host's (kestrel-android docs/online-cores.md, section 4): the saves a match starts from, by
+    /// name. "battery" is the core's save memory; the others are files of the console's save folder (GameCube: slot A's
+    /// .gci files of this game).
+    func pcNetplaySavePackage() -> [(name: String, data: Data)]
 }
 
 // MARK: The lobby
@@ -227,13 +231,19 @@ final class PCNetplaySession: @unchecked Sendable {
     private static let kindProbe: UInt8 = 1, kindProbeAck: UInt8 = 2, kindInputs: UInt8 = 3, kindReliable: UInt8 = 4,
         kindAck: UInt8 = 5, kindPing: UInt8 = 6, kindPong: UInt8 = 7
     private static let msgHello: UInt8 = 10, msgBegin: UInt8 = 12, msgChunk: UInt8 = 13, msgReady: UInt8 = 14, msgGo: UInt8 = 15,
-        msgCheck: UInt8 = 16, msgResync: UInt8 = 17, msgLeave: UInt8 = 18, msgMemory: UInt8 = 21
+        msgCheck: UInt8 = 16, msgResync: UInt8 = 17, msgLeave: UInt8 = 18, msgStart: UInt8 = 20, msgMemory: UInt8 = 21
     private static let chunkSize = 1000, checkEvery = 300
     /// Consoles checked by their memory (message 21) and never by their state (message 16): their states differ between
     /// devices while their games don't (kestrel-android docs/online-cores.md, "21 memory, exactly").
     // Neo Geo's state holds the clock chip, started from each device's time; ClownMDEmu's Sega CD state differs for a
     // while from a cold start (kestrel-android docs/online-cores.md): both are compared by memory.
     private static let memoryChecked: Set<String> = ["ps1", "intellivision", "neoGeo", "segaCD"]
+    /// Large consoles (online-cores.md section 4, "20 start, exactly"): no state is ever sent. When a friend arrives the
+    /// host sends its saves (message 20), every device starts the game again from cold with only those and the host's
+    /// clock, and the room is closed to newcomers. Checked by memory; a difference or a leaver ends the match.
+    private static let largeSystems: Set<String> = ["gamecube"]
+    /// A save package, unpacked.
+    private static let maxPackage = 16 << 20
 
     let isHost: Bool
     let code: String
@@ -289,7 +299,21 @@ final class PCNetplaySession: @unchecked Sendable {
     /// The memory check: the SHA-1 of each frame's piece of memory, 120 pieces to a check; the last frame taken.
     private var memoryHash = Insecure.SHA1()
     private var memoryTaken = -1
-    private var checksMemory: Bool { game.map { Self.memoryChecked.contains($0.system) } ?? false }
+    private var checksMemory: Bool { game.map { Self.memoryChecked.contains($0.system) || Self.largeSystems.contains($0.system) } ?? false }
+    private var isLarge: Bool { game.map { Self.largeSystems.contains($0.system) } ?? false }
+    /// GameCube rooms carry each trigger's depth in bits 16 to 31 (online-cores.md section 3).
+    private var triggersInButtons: Bool { game?.system == "gamecube" }
+    /// The host of a large console: a match has begun, and nobody else can join this room.
+    private var matchStarted = false
+    /// The host of a large console: its own game has started again for this generation's match.
+    private var selfReady = false
+    /// The joiner: the console clock of the start whose pieces are arriving (nil for a state's).
+    private var startClock: Int64?
+    /// A large console's start to make before the next frame: its generation, the saves and the clock.
+    private var restartFor: (generation: Int32, files: [(name: String, data: Data)], clock: Int64)?
+    /// A large console's match starts: the game starts again from cold with these saves and this clock, then calls
+    /// `matchRestarted`. Main thread.
+    var onMatchStart: ((Int32, [(name: String, data: Data)], Int64) -> Void)?
     private var pendingState: [UInt8]?
     private var chunks: [Int: [UInt8]]?
     private var chunkCount = 0, stateLength = 0
@@ -569,13 +593,17 @@ final class PCNetplaySession: @unchecked Sendable {
     }
 
     private func welcome(lobbyID: String, name: String) {
+        var begun = false
         let slot: Int? = lock.withLock {
+            // A large console's match can't take anyone in: everyone started it together.
+            if matchStarted { begun = true; return nil }
             guard !closed, let free = (1..<Self.maxPlayers).first(where: { peers[$0] == nil }) else { return nil }
             peers[free] = Peer(slot: free, lobbyID: lobbyID, name: name)
             return free
         }
         guard let slot else {
-            Task { await self.lobby.signal(to: lobbyID, ["kind": "full"]) }
+            let message: [String: Any] = begun ? ["kind": "full", "why": "The match has begun. Ask the host to start again to join."] : ["kind": "full"]
+            Task { await self.lobby.signal(to: lobbyID, message) }
             return
         }
         notice(String(format: "%@ is joining…".localized, name))
@@ -789,19 +817,57 @@ final class PCNetplaySession: @unchecked Sendable {
             peer.hello = true
             peer.name = String(decoding: body, as: UTF8.self)
             names[peer.slot] = peer.name
-            notice(String(format: "%@ joined. Sending the game…".localized, peer.name))
+            if isLarge {
+                // Everyone starts the match together, so the room closes to anyone else (online-cores.md section 4).
+                matchStarted = true
+                notice(String(format: "%@ joined. Starting the match…".localized, peer.name))
+            } else {
+                notice(String(format: "%@ joined. Sending the game…".localized, peer.name))
+            }
             resync()
         case Self.msgBegin where !isHost && body.count >= 12:
             generation = PCBytes.int32(body, 0)
             stateLength = Int(PCBytes.int32(body, 4))
             chunkCount = Int(PCBytes.int32(body, 8))
             chunks = [:]
+            startClock = nil
+            restartFor = nil
             pendingState = nil
             syncing = true
             active = true
+        case Self.msgStart where !isHost && body.count >= 20:
+            // A large console's match (online-cores.md section 4): the host's saves follow as chunks, then this device
+            // starts the game again from cold with them.
+            generation = PCBytes.int32(body, 0)
+            stateLength = Int(PCBytes.int32(body, 4))
+            chunkCount = Int(PCBytes.int32(body, 8))
+            let clock = PCBytes.int64(body, 12)
+            guard (0...Self.maxPackage).contains(stateLength), (0...(Self.maxPackage / Self.chunkSize + 1024)).contains(chunkCount) else {
+                end("The host's game can't be read".localized)
+                return
+            }
+            pendingState = nil
+            restartFor = nil
+            syncing = true
+            active = true
+            if chunkCount == 0 {
+                // An empty package: no saves to start from.
+                guard stateLength == 0 else {
+                    end("The host's game can't be read".localized)
+                    return
+                }
+                chunks = nil
+                startClock = nil
+                restartFor = (generation, [], clock)
+            } else {
+                chunks = [:]
+                startClock = clock
+            }
         case Self.msgChunk where !isHost && body.count >= 8 && chunks != nil:
             guard PCBytes.int32(body, 0) == generation else { break }
-            chunks?[Int(PCBytes.int32(body, 4))] = Array(body[8...])
+            let index = Int(PCBytes.int32(body, 4))
+            guard index >= 0, index < chunkCount else { break }
+            chunks?[index] = Array(body[8...])
             guard let pieces = chunks, pieces.count == chunkCount else { break }
             var packed: [UInt8] = []
             for index in 0..<chunkCount { packed += pieces[index] ?? [] }
@@ -810,7 +876,16 @@ final class PCNetplaySession: @unchecked Sendable {
                 end("The host's game didn't arrive whole".localized)
                 return
             }
-            pendingState = state
+            if let clock = startClock {
+                startClock = nil
+                guard let files = Self.unpack(state) else {
+                    end("The host's saves can't be read".localized)
+                    return
+                }
+                restartFor = (generation, files, clock)
+            } else {
+                pendingState = state
+            }
         case Self.msgReady where isHost && body.count >= 4:
             if PCBytes.int32(body, 0) == generation {
                 peer.ready = true
@@ -898,6 +973,7 @@ final class PCNetplaySession: @unchecked Sendable {
         generation &+= 1
         syncing = true
         wantState = true
+        selfReady = false
         for case let peer? in peers where peer.hello {
             peer.ready = false
             peer.inGame = true
@@ -929,8 +1005,125 @@ final class PCNetplaySession: @unchecked Sendable {
         maybeGo()
     }
 
+    /// The host of a large console: its saves and the clock go to everyone as message 20 and its chunks, and its own game
+    /// starts again from cold with them too (online-cores.md section 4, "20 start, exactly"). Emulation thread.
+    private func startMatch(_ host: PCNetplayHost, taken: Int32) {
+        let files = host.pcNetplaySavePackage()
+        let whole = Self.pack(files)
+        let clock = Int64(Date().timeIntervalSince1970)
+        lock.lock()
+        defer { lock.unlock() }
+        guard !closed, taken == generation else { return }
+        guard let whole, whole.count <= Self.maxPackage else {
+            // Nobody can start this match: the others are let go, and the room is open again.
+            for case let peer? in peers {
+                goodbye(peer)
+                peers[peer.slot] = nil
+            }
+            matchStarted = false
+            resetInputs(delay: 0, mask: 1)
+            syncing = false
+            notice("This game's saves are too large to start a match with".localized)
+            return
+        }
+        let packed: [UInt8] = whole.isEmpty ? [] : PCZlib.compress(whole)
+        let count = whole.isEmpty ? 0 : (packed.count + Self.chunkSize - 1) / Self.chunkSize
+        for case let peer? in peers where peer.inGame {
+            var start = [UInt8](repeating: 0, count: 21)
+            start[0] = Self.msgStart
+            PCBytes.put(generation, into: &start, at: 1)
+            PCBytes.put(Int32(truncatingIfNeeded: whole.count), into: &start, at: 5)
+            PCBytes.put(Int32(truncatingIfNeeded: count), into: &start, at: 9)
+            PCBytes.put(clock, into: &start, at: 13)
+            peer.outbox.append(start)
+            for index in 0..<count {
+                let from = index * Self.chunkSize
+                let length = min(Self.chunkSize, packed.count - from)
+                var chunk = [UInt8](repeating: 0, count: 9)
+                chunk[0] = Self.msgChunk
+                PCBytes.put(generation, into: &chunk, at: 1)
+                PCBytes.put(Int32(truncatingIfNeeded: index), into: &chunk, at: 5)
+                chunk += packed[from..<(from + length)]
+                peer.outbox.append(chunk)
+            }
+        }
+        NSLog("kestrel pc-netplay: starting the match (%d files, %d KB, %d KB packed)", files.count, whole.count / 1024, packed.count / 1024)
+        restartFor = (taken, files, clock)
+    }
+
+    /// The game has started again for a large console's match, and waits before its first frame: the host counts itself
+    /// ready, a joiner tells the host. Any thread.
+    func matchRestarted(_ at: Int32) {
+        lock.withLock {
+            guard !closed, at == generation else { return }
+            if isHost {
+                selfReady = true
+                maybeGo()
+            } else {
+                var ready = [UInt8](repeating: 0, count: 5)
+                ready[0] = Self.msgReady
+                PCBytes.put(at, into: &ready, at: 1)
+                peers[0]?.outbox.append(ready)
+            }
+        }
+    }
+
+    /// The game couldn't start again for a large console's match. Any thread.
+    func matchFailed() {
+        lock.withLock { end("This game can't be started again for a match".localized) }
+    }
+
+    /// A large console's save package: for each file, a name length (byte), the name (UTF-8), its size (UInt32,
+    /// little-endian) and its bytes. Nil when a name doesn't fit.
+    static func pack(_ files: [(name: String, data: Data)]) -> [UInt8]? {
+        var out: [UInt8] = []
+        for file in files {
+            let label = Array(file.name.utf8)
+            guard (1...255).contains(label.count), file.data.count <= Int(UInt32.max) else { return nil }
+            out.append(UInt8(label.count))
+            out += label
+            let size = UInt32(file.data.count)
+            out += [UInt8(size & 0xFF), UInt8(size >> 8 & 0xFF), UInt8(size >> 16 & 0xFF), UInt8(size >> 24 & 0xFF)]
+            out += file.data
+        }
+        return out
+    }
+
+    /// The files of a save package, or nil when it isn't one: a name with a slash, a backslash or "..", or cut short.
+    static func unpack(_ data: [UInt8]) -> [(name: String, data: Data)]? {
+        var files: [(name: String, data: Data)] = []
+        var at = 0
+        while at < data.count {
+            let length = Int(data[at])
+            at += 1
+            guard length > 0, data.count - at >= length + 4 else { return nil }
+            let name = String(decoding: data[at..<(at + length)], as: UTF8.self)
+            at += length
+            guard !name.contains("/"), !name.contains("\\"), !name.contains("..") else { return nil }
+            let size = Int(UInt32(bitPattern: PCBytes.int32(data, at)))
+            at += 4
+            guard size <= data.count - at else { return nil }
+            // A name given twice keeps its first place and its last bytes, as Android's map does.
+            let bytes = Data(data[at..<(at + size)])
+            if let index = files.firstIndex(where: { $0.name == name }) { files[index].data = bytes } else { files.append((name, bytes)) }
+            at += size
+        }
+        return files
+    }
+
+    /// A goodbye, sent three times without waiting for an answer.
+    private func goodbye(_ peer: Peer) {
+        guard peer.path != nil else { return }
+        var packet = makePacket(Self.kindReliable, extra: 5)
+        PCBytes.put(Int32(truncatingIfNeeded: peer.sendSeq + peer.outbox.count), into: &packet, at: 7)
+        packet[11] = Self.msgLeave
+        for _ in 0..<3 { send(peer, packet) }
+    }
+
     private func maybeGo() {
         guard isHost, !wantState, syncing, !peers.contains(where: { $0 != nil && $0!.inGame && !$0!.ready }) else { return }
+        // A large console's host goes too only once its own game has started again.
+        if isLarge && !selfReady { return }
         var mask = 1
         for case let peer? in peers where peer.inGame { mask |= 1 << peer.slot }
         let frameMs = 1000 / max(1, fps)
@@ -964,6 +1157,7 @@ final class PCNetplaySession: @unchecked Sendable {
     /// them). True with nothing to do once the session has closed: the game then goes on alone.
     func beforeFrame(_ host: PCNetplayHost) -> Bool {
         var take = false
+        var large = false
         var load: [UInt8]?
         var loading: Int32 = 0
         do {
@@ -972,13 +1166,16 @@ final class PCNetplaySession: @unchecked Sendable {
             if closed || !active { return true }
             fps = host.pcNetplayFps
             take = isHost && wantState
+            large = isLarge
             wantState = false
             load = pendingState
             loading = generation
             pendingState = nil
         }
-        // The host's state, taken on the emulation thread.
-        if take {
+        if take && large {
+            // A large console: the host's saves and clock for everyone, and its own game starts again too.
+            startMatch(host, taken: loading)
+        } else if take {
             let state = host.pcNetplaySerialize()
             // The host loads the very state it sends: a core keeps a little out of its states (sound timing), so a game
             // that only sent its state would start from a slightly different one than its friends'.
@@ -1007,6 +1204,15 @@ final class PCNetplaySession: @unchecked Sendable {
             PCBytes.put(loading, into: &ready, at: 1)
             peers[0]?.outbox.append(ready)
         }
+        // A large console's match: this game starts again from cold (the app restarts it, then `matchRestarted`).
+        let starting: (generation: Int32, files: [(name: String, data: Data)], clock: Int64)? = lock.withLock {
+            defer { restartFor = nil }
+            return closed ? nil : restartFor
+        }
+        if let starting {
+            let start = onMatchStart
+            DispatchQueue.main.async { start?(starting.generation, starting.files, starting.clock) }
+        }
         var checkAt = -1
         do {
             lock.lock()
@@ -1031,8 +1237,9 @@ final class PCNetplaySession: @unchecked Sendable {
         // This phone's buttons for `delay` frames from now (once per frame).
         if nextLocal <= frame + delay {
             let input = host.pcNetplayLocalInput()
-            // Buttons 0-15 and the shared keypad, 16-27 (kestrel-android docs/online-cores.md, section 3).
-            let pressed = Int32(bitPattern: input.buttons & 0x0FFF_FFFF)
+            // Buttons 0-15 and the shared keypad, 16-27, or the GameCube's triggers, 16-31 (kestrel-android
+            // docs/online-cores.md, section 3).
+            let pressed = triggersInButtons ? Self.withTriggers(input) : Int32(bitPattern: input.buttons & 0x0FFF_FFFF)
             while nextLocal <= frame + delay {
                 let i = index(localSlot, nextLocal % Self.ring)
                 frameOf[i] = nextLocal
@@ -1065,16 +1272,36 @@ final class PCNetplaySession: @unchecked Sendable {
     /// The buttons and sticks the game sees on each port this frame (after `beforeFrame` said yes).
     func frameInputs() -> [NetInput] {
         lock.withLock {
-            (0..<Self.maxPlayers).map { p -> NetInput in
+            let triggers = triggersInButtons
+            return (0..<Self.maxPlayers).map { p -> NetInput in
                 var input = NetInput()
                 input.buttons = UInt32(bitPattern: current[p])
                 input.leftX = currentAxes[p * 4]
                 input.leftY = currentAxes[p * 4 + 1]
                 input.rightX = currentAxes[p * 4 + 2]
                 input.rightY = currentAxes[p * 4 + 3]
+                if triggers {
+                    // Every port's core, the presser's too, gets the depth as it was sent: that times 128, 255 as 32767.
+                    input.leftTrigger = Self.triggerValue(input.buttons >> 16)
+                    input.rightTrigger = Self.triggerValue(input.buttons >> 24)
+                }
                 return input
             }
         }
+    }
+
+    /// The buttons a GameCube room sends: 0-15 as they are, then how far each trigger is pressed, 0 to 255 (the core's
+    /// 0 to 32767 divided by 128, or all the way when L2 or R2 is pressed some other way): left in 16-23, right in 24-31.
+    private static func withTriggers(_ input: NetInput) -> Int32 {
+        func depth(_ value: Int16, pressed: Bool) -> UInt32 { pressed ? 255 : UInt32(min(255, max(0, Int(value)) / 128)) }
+        let left = depth(input.leftTrigger, pressed: input.buttons & RetroPad.l2.bit != 0)
+        let right = depth(input.rightTrigger, pressed: input.buttons & RetroPad.r2.bit != 0)
+        return Int32(bitPattern: (input.buttons & 0xFFFF) | left << 16 | right << 24)
+    }
+
+    private static func triggerValue(_ bits: UInt32) -> Int16 {
+        let depth = bits & 0xFF
+        return depth == 255 ? 32767 : Int16(depth * 128)
     }
 
     /// Every player's buttons are already here for frames well past this one: the game is behind and may run one more.
@@ -1217,6 +1444,11 @@ final class PCNetplaySession: @unchecked Sendable {
             if at % (Self.checkEvery * 4) == 0 { NSLog("kestrel pc-netplay: in step at frame %d", at) }
             return
         }
+        // A large console's game is never sent again: the match is over.
+        if isLarge {
+            end("The two games no longer match. You're playing on alone.".localized)
+            return
+        }
         guard let host = peers[0], patience.allows(helped: matched, now: Self.now) else { return }
         matched = false
         NSLog("kestrel pc-netplay: this phone's game drifted at frame %d; asking the host to send it again", at)
@@ -1311,6 +1543,13 @@ final class PCNetplaySession: @unchecked Sendable {
             return
         }
         guard peers[peer.slot] === peer else { return }
+        if isLarge && peer.inGame && !closed {
+            // A large console's match can't be sent to anyone again: it is over, and the host plays on alone. The goodbye
+            // (dispose) reaches this player too.
+            let who = why.isEmpty ? String(format: "%@ left".localized, peer.name) : why
+            end(String(format: "%@, so the match is over. You're playing on alone.".localized, who))
+            return
+        }
         peers[peer.slot] = nil
         if !why.isEmpty { notice(why) }
         if peer.inGame && !closed {

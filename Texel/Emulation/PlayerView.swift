@@ -524,6 +524,7 @@ struct PlayerView: View {
         }.texelEnvironment() }
         .onChange(of: NetplayLobby.shared.gameToOpen) { _, id in startMatchIfReady(id) }
         .onChange(of: PCNetplay.shared.gameToOpen) { _, id in startPCRoomIfReady(id) }
+        .onChange(of: PCNetplay.shared.matchRestart) { _, _ in restartForPCMatch() }
         .onChange(of: PCNetplay.shared.stage) { old, stage in
             if old == .playing, case .ended(let message) = stage, PCNetplay.shared.gameID == nil || PCNetplay.shared.gameID == game.id {
                 show(message + " " + "Playing on alone.".localized, seconds: 6)
@@ -1266,6 +1267,21 @@ struct PlayerView: View {
         let launch = GameCubeDiscSet.launch(for: game, in: library)
         session.start(game: game, fileURL: launch.file, discNumbers: launch.discNumbers)
         show(PCNetplay.shared.isHost ? "Room open: give the PC the code" : "Joining the PC's game…", seconds: 3)
+    }
+
+    /// A large console's match in a room (GameCube): every device starts the game again from cold, with the host's saves
+    /// and clock (PCNetplay.MatchStart).
+    private func restartForPCMatch() {
+        guard PCNetplay.shared.attachment(for: game.id)?.matchStart != nil else { return }
+        PCNetplay.shared.keepForRestart()
+        session.stop()
+        if showMenu {
+            showMenu = false
+            pad.suppressNavigation = true
+        }
+        let launch = GameCubeDiscSet.launch(for: game, in: library)
+        session.start(game: game, fileURL: launch.file, discNumbers: launch.discNumbers)
+        show("Starting the match…", seconds: 3)
     }
 
     /// Both players agreed on this game while it was open: it starts again, into the match, with the match's settings.

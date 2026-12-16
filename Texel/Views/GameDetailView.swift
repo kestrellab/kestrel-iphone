@@ -524,10 +524,7 @@ struct GameDetailView: View {
         let transfer = WatchTransfer.shared
         if !game.isDemo, WatchTransfer.supports(game.system), transfer.watchAppInstalled {
             let state = transfer.states[game.id] ?? .idle
-            let send = {
-                let file = library.fileURL(for: game)
-                transfer.send(file, game: game.id, name: game.displayTitle.replacingOccurrences(of: "/", with: "-") + "." + file.pathExtension.lowercased())
-            }
+            let send = { transfer.send(game, file: library.fileURL(for: game)) }
             VStack(spacing: 4) {
                 Button(action: send) {
                     Label(state == .sending ? "Sending to Apple Watch…" : (state == .sent ? "On your Apple Watch" : "Send to Apple Watch"),

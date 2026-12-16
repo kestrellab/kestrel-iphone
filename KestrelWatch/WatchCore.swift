@@ -26,17 +26,74 @@ enum WatchButton: UInt32, CaseIterable {
     case b = 0, y = 1, select = 2, start = 3, up = 4, down = 5, left = 6, right = 7, a = 8, x = 9, l = 10, r = 11
 }
 
-/// The core a game runs on: Gambatte for Game Boy and Color, mGBA for the Advance.
-enum WatchCoreKind {
-    case gambatte, mgba
+/// The consoles the watch plays (the iPhone app's GameSystem names), each with its core and buttons.
+enum WatchSystem: String, CaseIterable {
+    case gb, gbc, gba, nes, masterSystem, gameGear, sg1000, pcEngine, ngp, wonderSwan, lynx, pokemonMini
+
+    /// For games kept by build 370, which had only the game file.
     init?(fileExtension ext: String) {
         switch ext.lowercased() {
-        case "gb", "gbc", "sgb": self = .gambatte
-        case "gba": self = .mgba
+        case "gb", "sgb": self = .gb
+        case "gbc": self = .gbc
+        case "gba": self = .gba
         default: return nil
         }
     }
-    var name: String { self == .gambatte ? "watch_gambatte_libretro" : "watch_mgba_libretro" }
+
+    var core: String {
+        switch self {
+        case .gb, .gbc: "watch_gambatte_libretro"
+        case .gba: "watch_mgba_libretro"
+        case .nes: "watch_fceumm_libretro"
+        case .masterSystem, .gameGear, .sg1000: "watch_gearsystem_libretro"
+        case .pcEngine: "watch_pce_fast_libretro"
+        case .ngp: "watch_ngp_libretro"
+        case .wonderSwan: "watch_wswan_libretro"
+        case .lynx: "watch_handy_libretro"
+        case .pokemonMini: "watch_pokemini_libretro"
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .gb: "GB"
+        case .gbc: "GBC"
+        case .gba: "GBA"
+        case .nes: "NES"
+        case .masterSystem: "SMS"
+        case .gameGear: "GG"
+        case .sg1000: "SG"
+        case .pcEngine: "PCE"
+        case .ngp: "NGP"
+        case .wonderSwan: "WS"
+        case .lynx: "LYNX"
+        case .pokemonMini: "MINI"
+        }
+    }
+
+    /// The two face buttons as the console labels them (right one first), and whether it has L and R.
+    var faceLabels: (String, String) {
+        switch self {
+        case .masterSystem, .sg1000, .gameGear: ("2", "1")
+        case .pcEngine: ("I", "II")
+        case .ngp: ("A", "B")
+        default: ("A", "B")
+        }
+    }
+    var hasShoulders: Bool { self == .gba }
+    /// SELECT, where the console has one.
+    var hasSelect: Bool { ![.masterSystem, .gameGear, .sg1000, .ngp, .lynx].contains(self) }
+    /// START, or what the console has in its place.
+    var startLabel: String {
+        switch self {
+        case .masterSystem, .sg1000: "PAUSE"
+        case .ngp: "OPTION"
+        case .lynx: "PAUSE"
+        case .pokemonMini: "C"
+        case .pcEngine: "RUN"
+        default: "START"
+        }
+    }
 }
 
 /// One game running on the watch: the core loaded from the app's Frameworks folder, run on its own thread at the
@@ -56,6 +113,7 @@ final class WatchCore {
     @ObservationIgnored private var pixelFormat: UInt32 = 0 // 0RGB1555, 1 XRGB8888, 2 RGB565
     @ObservationIgnored private let audio = WatchAudio()
     @ObservationIgnored private let game: URL
+    @ObservationIgnored private let system: WatchSystem
     @ObservationIgnored private var systemPath: [CChar] = []
 
     // The core's entry points.
@@ -68,8 +126,9 @@ final class WatchCore {
     /// Only one core runs at a time; the C callbacks reach it through here.
     fileprivate static weak var current: WatchCore?
 
-    init(game: URL) {
+    init(game: URL, system: WatchSystem) {
         self.game = game
+        self.system = system
     }
 
     var saveURL: URL { game.deletingPathExtension().appendingPathExtension("sav") }
@@ -82,12 +141,9 @@ final class WatchCore {
 
     func start() {
         guard !running else { return }
-        guard let kind = WatchCoreKind(fileExtension: game.pathExtension) else {
-            problem = "This kind of game doesn't run on the watch."
-            return
-        }
+        let core = system.core
         let path = Bundle.main.privateFrameworksURL!
-            .appendingPathComponent(kind.name + ".framework").appendingPathComponent(kind.name).path
+            .appendingPathComponent(core + ".framework").appendingPathComponent(core).path
         guard let handle = dlopen(path, RTLD_NOW | RTLD_LOCAL) else {
             problem = "The emulator couldn't start."
             return
@@ -96,9 +152,7 @@ final class WatchCore {
         func symbol<T>(_ name: String, _: T.Type) -> T? {
             dlsym(handle, name).map { unsafeBitCast($0, to: T.self) }
         }
-        let system = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        try? FileManager.default.createDirectory(at: system, withIntermediateDirectories: true)
-        systemPath = Array(system.path.utf8CString)
+        systemPath = Array(WatchLibrary.systemFolder.path.utf8CString)
 
         WatchCore.current = self
         symbol("retro_set_environment", (@convention(c) (RetroEnvironment) -> Void).self)?(watchEnvironment)

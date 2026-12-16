@@ -668,7 +668,7 @@ targets:
         "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(inherited) $(SRCROOT)/Cores/touchhle/ios
         "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(inherited) $(SRCROOT)/Cores/touchhle/sim
         TOUCHHLE_LDFLAGS: -ltouchHLE -liconv -lc++ -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework CoreGraphics -framework CoreMotion -framework CoreHaptics -framework GameController -framework OpenGLES -framework QuartzCore -framework CoreBluetooth -framework Metal -framework UIKit
-  # Kestrel Lab on Apple Watch: Game Boy, Color and Advance games sent from the iPhone app (WatchTransfer.swift).
+  # Kestrel Lab on Apple Watch: handheld and 8-bit console games sent from the iPhone app (WatchTransfer.swift).
   # Its cores are built by Tools/build_core_watch.sh (arm64_32 for Series 4 to 8, arm64 for later watches).
   KestrelWatch:
     type: application
@@ -681,6 +681,27 @@ targets:
         embed: true
         link: false
       - framework: Cores/watch_mgba_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/watch_fceumm_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/watch_gearsystem_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/watch_pce_fast_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/watch_ngp_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/watch_wswan_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/watch_handy_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/watch_pokemini_libretro.xcframework
         embed: true
         link: false
     info:

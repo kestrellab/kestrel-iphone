@@ -78,6 +78,7 @@ final class ThemeStore {
     var palette: ThemePalette {
         didSet {
             UserDefaults.standard.set(palette.rawValue, forKey: ThemePalette.key)
+            WatchTransfer.shared.sendTheme()
             Task { @MainActor in WindowTint.applyEverywhere() }
         }
     }

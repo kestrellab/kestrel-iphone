@@ -81,6 +81,13 @@ def run_test(test, args, work):
         target = os.path.join(folder, "system", copy["to"])
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copyfile(os.path.join(ROOT, "Cores", copy["from"]), target)
+    for blank in test.get("blank_system_files", []):
+        # A stand-in of the right size for a ROM the player supplies (never a real one): enough to start a core
+        # that won't load without its file.
+        target = os.path.join(folder, "system", blank["to"])
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "wb") as out:
+            out.write(bytes(blank["size"]))
     command = list(args.spawn) + [
         os.path.abspath(args.runner), "--core", binary, "--content", content,
         "--frames", str(test["frames"]), "--state-frames", str(test["state_frames"]),

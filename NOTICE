@@ -26,6 +26,8 @@ Mesen                         NES                                             GP
 Mesen-S                       Super NES                                       GPL-3.0
 ClownMDEmu                    Sega Genesis                                    AGPL-3.0
 mGBA                          Game Boy, Game Boy Color, Game Boy Advance      MPL-2.0
+BlastEm                       Sega 32X; Genesis, Sega CD and 8-bit choice     GPL-3.0
+PokeDaisy                     Pokemon companion core (GB, GBC, GBA)           GPL-3.0 with a 7(b) attribution term
 Vion and its dependencies     PlayStation Vita (Texel Vita Core)              GPL-2.0 / Apache-2.0 / MIT
 MoltenVK                      Vulkan-to-Metal translation                     Apache-2.0
 FFmpeg (ffmpeg-kit)           Nintendo Switch game video decoding             LGPL-3.0-or-later
@@ -41,6 +43,11 @@ PCSX2 community patches (https://github.com/PCSX2/pcsx2_patches) are made by the
 PCSX2 project. Authors include Arapapa, PeterDelta, ElHecht, nemesis2000, Gabominated, El_Patas, asasega, Little Giant,
 CRASHARKI, Silent, Souzooka and many others; each patch file names its author where known. The patches remain their
 authors' work.
+
+PokeDaisy (https://gitlab.com/pokedaisy/pokedaisy) adds this term under GNU GPL version 3, section 7(b), which
+Kestrel Lab keeps:
+
+    Based on PokeDaisy by Lidor Itzhari - https://pokedaisy.com
 
 The full list, with each project's source and license text, is in the app under Settings › Licenses.
 Texel contains no BIOS files, firmware, console keys or games. Players supply their own.

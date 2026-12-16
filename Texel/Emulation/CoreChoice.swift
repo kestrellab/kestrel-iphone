@@ -65,12 +65,16 @@ enum CoreChoice {
                     Option(kind: .sameboy, name: "SameBoy",
                            summary: "The most accurate Game Boy engine, with Super Game Boy borders and colours. A little heavier."),
                     Option(kind: .gambatte, name: "Gambatte",
-                           summary: "Accurate and very light. No run-ahead.")]
+                           summary: "Accurate and very light. No run-ahead."),
+                    Option(kind: .pokedaisy, name: "PokeDaisy",
+                           summary: "For Pokémon games only: mGBA with PokeDaisy's companion (party, Pokédex, map, battle hints). Other games stay on mGBA.")]
         case .gba:
             return [Option(kind: .mgba, name: "mGBA",
                            summary: "Accurate. Run-ahead and cheats."),
                     Option(kind: .gpsp, name: "gpSP",
-                           summary: "Lighter, for long play on battery; less accurate. Uses its own BIOS unless yours is in System files. No run-ahead.")]
+                           summary: "Lighter, for long play on battery; less accurate. Uses its own BIOS unless yours is in System files. No run-ahead."),
+                    Option(kind: .pokedaisy, name: "PokeDaisy",
+                           summary: "For Pokémon games only: mGBA with PokeDaisy's companion (party, Pokédex, map, battle hints, widescreen). Other games stay on mGBA.")]
         case .nds:
             return [Option(kind: .melonds, name: "melonDS",
                            summary: "Accurate and the faster of the two. Run-ahead and cheats."),

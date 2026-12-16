@@ -305,6 +305,10 @@ final class LibretroCore {
         /// BlastEm: the 32X's only core (with the player's own 32X BIOS), and a choice for the Genesis, Sega CD (with the
         /// player's own Sega CD BIOS), Master System, Game Gear and SG-1000.
         case blastem = "blastem_libretro"
+        /// PokeDaisy: mGBA 0.10.5 with the PokeDaisy companion (party, Pokédex, map, battle hints, a widescreen overworld)
+        /// drawn into the picture. A choice for Game Boy, Color and Advance Pokémon games only (mGBA is the automatic pick).
+        /// Based on PokeDaisy by Lidor Itzhari - https://pokedaisy.com
+        case pokedaisy = "pokedaisy_gbc_libretro"
 
         /// The game-engine cores: each opens its game's own data files from the game's folder.
         var isEngine: Bool { [.scummvm, .prboom, .tyrquake, .ecwolf, .nxengine, .easyrpg].contains(self) || Self.extrasEngines.contains(self) }

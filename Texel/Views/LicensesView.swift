@@ -366,6 +366,8 @@ struct OpenSourceComponent: Identifiable, Hashable {
               sourceURL: "https://github.com/SourMesen/Mesen-S", frameworkName: "mesens_libretro"),
         .init(id: "clownmdemu", name: "ClownMDEmu", role: "Sega Genesis & Sega CD core", license: "AGPL-3.0",
               sourceURL: "https://github.com/Clownacy/clownmdemu-libretro", frameworkName: "clownmdemu_libretro"),
+        .init(id: "pokedaisy", name: "PokeDaisy", role: "Pokémon companion core. Based on PokeDaisy by Lidor Itzhari - https://pokedaisy.com",
+              license: "GPL-3.0 with a 7(b) attribution term", sourceURL: "https://gitlab.com/pokedaisy/pokedaisy", frameworkName: "pokedaisy_gbc_libretro"),
         .init(id: "blastem", name: "BlastEm", role: "Sega 32X core; Genesis, Sega CD, Master System, Game Gear & SG-1000 choice", license: "GPL-3.0",
               sourceURL: "https://github.com/libretro/blastem", frameworkName: "blastem_libretro"),
         .init(id: "mgba", name: "mGBA", role: "Game Boy, Game Boy Color & GBA core", license: "MPL-2.0",

@@ -16,6 +16,11 @@ name and icon, and doesn't use Texel's name, logo or artwork.
 - `app`: the Kestrel Lab app, built by `.github/workflows/app.yml`.
 - `feature/*`, `cores/*` and `lab/*` branches: work in progress.
 
+## Credits
+
+Kestrel Lab's Pokemon companion core is based on PokeDaisy by Lidor Itzhari - https://pokedaisy.com (GPL-3.0; its
+source is at https://gitlab.com/pokedaisy/pokedaisy).
+
 ## No games or system files
 
 Kestrel Lab contains no games, BIOS files, firmware or console keys, and this repository never will.

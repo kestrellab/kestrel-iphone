@@ -7,7 +7,7 @@ import Foundation
 extension LibretroCore.Kind {
     /// The alternative cores, for the places that treat them together.
     static let alternates: Set<Self> = [.fceumm, .nestopia, .bsnes, .gpsp, .gambatte, .swanstation, .beetlePSX, .desmume,
-                                        .geargrafx, .beetleLynx, .blastem]
+                                        .geargrafx, .beetleLynx, .blastem, .pokedaisy]
 
     /// The ones that open the game file themselves (their `need_fullpath` is true). Nestopia, Gambatte and Beetle Lynx
     /// read the game from memory.
@@ -59,6 +59,20 @@ extension LibretroCore.Kind {
 
     /// The PS1 BIOS names Beetle PSX opens (scph5500.bin for Japanese games, scph5501.bin American, scph5502.bin European).
     static let beetlePSXBIOSNames = ["scph5500.bin", "scph5501.bin", "scph5502.bin"]
+
+    /// True for a Game Boy, Color or Advance cartridge whose header title starts POKEMON (every Pokémon game and most hacks
+    /// of them: "POKEMON RED", "POKEMON_GLDAAUE", "POKEMON EMER"). The GBA's title is at 0xA0, the Game Boy's at 0x134.
+    static func isPokemonGame(_ file: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: 0x144) else { return false }
+        let bytes = [UInt8](header)
+        let title = Array("POKEMON".utf8)
+        func titled(at offset: Int) -> Bool {
+            bytes.count >= offset + title.count && Array(bytes[offset..<offset + title.count]) == title
+        }
+        return titled(at: 0xA0) || titled(at: 0x134)
+    }
 
     /// The Sega CD BIOS names BlastEm opens (libblastem.c): American, European and Japanese, as Genesis Plus GX names them.
     static let blastemCDBIOSNames = ["bios_CD_U.bin", "bios_CD_E.bin", "bios_CD_J.bin"]
@@ -112,6 +126,8 @@ extension LibretroCore.Kind {
         // asked for the ColecoVision: JollyCV is the CreatiVision's and My Vision's only core, so there is no choice there.
         case .jollycv: return inSystem(["colecovision.rom", "coleco.rom"])
         // BlastEm has no stand-in Sega CD BIOS: discs need the player's own. Cartridges run without one.
+        // PokeDaisy's companion follows Pokémon games only; everything else stays on mGBA.
+        case .pokedaisy: return file.map(isPokemonGame) ?? false
         case .blastem:
             guard let ext = file?.pathExtension.lowercased(), ["cue", "toc", "iso", "chd", "m3u"].contains(ext) else { return true }
             return inSystem(blastemCDBIOSNames)

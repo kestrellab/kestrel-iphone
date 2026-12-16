@@ -373,6 +373,9 @@ targets:
       - framework: Cores/blastem_libretro.xcframework
         embed: true
         link: false
+      - framework: Cores/pokedaisy_gbc_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/vemulator_libretro.xcframework
         embed: true
         link: false

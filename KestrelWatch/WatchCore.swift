@@ -104,6 +104,11 @@ final class WatchCore {
     private(set) var picture: CGImage?
     private(set) var problem: String?
     private(set) var fps: Double = 0
+    /// Holds the game (the pause menu, the wrist lowered); the battery save is written when it pauses.
+    @ObservationIgnored var paused = false {
+        didSet { if paused && !oldValue { saveSoon = true } }
+    }
+    @ObservationIgnored private var saveSoon = false
 
     @ObservationIgnored private var handle: UnsafeMutableRawPointer?
     @ObservationIgnored private var thread: Thread?
@@ -203,6 +208,12 @@ final class WatchCore {
         var counted = 0
         var countStart = next
         while running {
+            if paused {
+                if saveSoon { saveSoon = false; writeSave() }
+                Thread.sleep(forTimeInterval: 0.05)
+                next = ProcessInfo.processInfo.systemUptime
+                continue
+            }
             run?()
             counted += 1
             let now = ProcessInfo.processInfo.systemUptime

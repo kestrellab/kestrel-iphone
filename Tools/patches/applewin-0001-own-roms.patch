@@ -1,0 +1,221 @@
+diff --git a/resource/CMakeLists.txt b/resource/CMakeLists.txt
+index 5b2050c..42d97ae 100644
+--- a/resource/CMakeLists.txt
++++ b/resource/CMakeLists.txt
+@@ -1,38 +1,14 @@
+ include(CMakeResources.cmake)
+ 
++# Kestrel Lab: only AppleWin's own firmware, logo and fonts are built in. Apple's and other makers' ROMs are
++# loaded from the player's own files (RetroFrame::GetResourceData).
+ add_resources(source_files apple2roms
+-  IDR_DISK2_13SECTOR_FW               "DISK2-13sector.rom"
+-  IDR_DISK2_16SECTOR_FW               "DISK2.rom"
+-  IDR_SSC_FW                          "SSC.rom"
+   IDR_HDDRVR_FW                       "Hddrvr.bin"
+   IDR_HDDRVR_V2_FW                    "Hddrvr-v2.bin"
+   IDR_HDC_SMARTPORT_FW                "HDC-SmartPort.bin"
+-  IDR_PRINTDRVR_FW                    "Parallel.rom"
+-  IDR_MOCKINGBOARD_D_FW               "Mockingboard-D.rom"
+-  IDR_MOUSEINTERFACE_FW               "MouseInterface.rom"
+-  IDR_THUNDERCLOCKPLUS_FW             "ThunderClockPlus.rom"
+-  IDR_TKCLOCK_FW                      "TKClock.rom"
+-
+-  IDR_APPLE2_ROM                      "Apple2.rom"
+-  IDR_APPLE2_PLUS_ROM                 "Apple2_Plus.rom"
+-  IDR_APPLE2_JPLUS_ROM                "Apple2_JPlus.rom"
+-  IDR_APPLE2E_ROM                     "Apple2e.rom"
+-  IDR_APPLE2E_ENHANCED_ROM            "Apple2e_Enhanced.rom"
+-  IDR_PRAVETS_82_ROM                  "PRAVETS82.ROM"
+-  IDR_PRAVETS_8M_ROM                  "PRAVETS8M.ROM"
+-  IDR_PRAVETS_8C_ROM                  "PRAVETS8C.ROM"
+-  IDR_TK3000_2E_ROM                   "TK3000e.rom"
+-  IDR_BASE_64A_ROM                    "Base64A.rom"
+-  IDR_FREEZES_F8_ROM                  "Freezes_Non-autostart_F8_Rom.rom"
+-
+-  IDR_APPLE2_VIDEO_ROM                "Apple2_Video.rom"
+-  IDR_APPLE2_JPLUS_VIDEO_ROM          "Apple2_JPlus_Video.rom"
+-  IDR_APPLE2E_ENHANCED_VIDEO_ROM      "Apple2e_Enhanced_Video.rom"
+-  IDR_BASE64A_VIDEO_ROM               "Base64A_German_Video.rom"
+-
+-  IDB_CHARSET82                       "CHARSET82.bmp"
+-  IDB_CHARSET8M                       "CHARSET8M.bmp"
+-  IDB_CHARSET8C                       "CHARSET8C.bmp"
++
++
++
+ 
+   IDB_APPLEWIN                        "ApplewinLogo.bmp"
+   IDC_APPLEWIN_ICON                   "APPLEWIN.ICO"
+diff --git a/source/frontends/libretro/retroframe.cpp b/source/frontends/libretro/retroframe.cpp
+index eb1bc21..afc0ec7 100644
+--- a/source/frontends/libretro/retroframe.cpp
++++ b/source/frontends/libretro/retroframe.cpp
+@@ -9,6 +9,11 @@
+ #include "Core.h"
+ #include "Utilities.h"
+ #include "Memory.h"
++#include "../../../resource/resource.h"
++
++#include <cstring>
++#include <fstream>
++#include <stdexcept>
+ 
+ namespace ra2
+ {
+@@ -127,4 +132,123 @@ namespace ra2
+         return myMainMemoryReference;
+     }
+ 
++    namespace
++    {
++        // Kestrel Lab: the ROMs AppleWin's resources held, by the names the player's files use.
++        struct ExternalRom
++        {
++            WORD id;
++            const char *file;
++            bool optional; // a card's firmware, or another model's character set: blank without it
++        };
++
++        const ExternalRom externalRoms[] = {
++            {IDR_APPLE2_ROM, "Apple2.rom", false},
++            {IDR_APPLE2_PLUS_ROM, "Apple2_Plus.rom", false},
++            {IDR_APPLE2_JPLUS_ROM, "Apple2_JPlus.rom", false},
++            {IDR_APPLE2E_ROM, "Apple2e.rom", false},
++            {IDR_APPLE2E_ENHANCED_ROM, "Apple2e_Enhanced.rom", false},
++            {IDR_PRAVETS_82_ROM, "PRAVETS82.ROM", false},
++            {IDR_PRAVETS_8M_ROM, "PRAVETS8M.ROM", false},
++            {IDR_PRAVETS_8C_ROM, "PRAVETS8C.ROM", false},
++            {IDR_TK3000_2E_ROM, "TK3000e.rom", false},
++            {IDR_BASE_64A_ROM, "Base64A.rom", false},
++            {IDR_FREEZES_F8_ROM, "Freezes_Non-autostart_F8_Rom.rom", false},
++            {IDR_APPLE2_VIDEO_ROM, "Apple2_Video.rom", true},
++            {IDR_APPLE2_JPLUS_VIDEO_ROM, "Apple2_JPlus_Video.rom", true},
++            {IDR_APPLE2E_ENHANCED_VIDEO_ROM, "Apple2e_Enhanced_Video.rom", true},
++            {IDR_BASE64A_VIDEO_ROM, "Base64A_German_Video.rom", true},
++            {IDB_CHARSET82, "CHARSET82.bmp", true},
++            {IDB_CHARSET8M, "CHARSET8M.bmp", true},
++            {IDB_CHARSET8C, "CHARSET8C.bmp", true},
++            {IDR_DISK2_16SECTOR_FW, "DISK2.rom", false},
++            {IDR_DISK2_13SECTOR_FW, "DISK2-13sector.rom", true},
++            {IDR_SSC_FW, "SSC.rom", true},
++            {IDR_PRINTDRVR_FW, "Parallel.rom", true},
++            {IDR_MOCKINGBOARD_D_FW, "Mockingboard-D.rom", true},
++            {IDR_MOUSEINTERFACE_FW, "MouseInterface.rom", true},
++            {IDR_THUNDERCLOCKPLUS_FW, "ThunderClockPlus.rom", true},
++            {IDR_TKCLOCK_FW, "TKClock.rom", true},
++        };
++
++        const ExternalRom *findExternalRom(WORD id)
++        {
++            for (const auto &rom : externalRoms)
++            {
++                if (rom.id == id)
++                {
++                    return &rom;
++                }
++            }
++            return nullptr;
++        }
++    } // namespace
++
++    std::pair<const unsigned char *, unsigned int> RetroFrame::GetResourceData(WORD id) const
++    {
++        const ExternalRom *rom = findExternalRom(id);
++        if (!rom)
++        {
++            return common2::GNUFrame::GetResourceData(id);
++        }
++        auto it = myLoadedResources.find(id);
++        if (it == myLoadedResources.end())
++        {
++            const char *system = nullptr;
++            if (!environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system) || !system)
++            {
++                throw std::runtime_error(std::string("No system folder for ") + rom->file);
++            }
++            const std::string path = std::string(system) + "/applewin/" + rom->file;
++            std::ifstream in(path, std::ios::binary);
++            if (!in)
++            {
++                throw std::runtime_error(std::string("Missing ") + rom->file + " in system/applewin");
++            }
++            std::vector<unsigned char> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
++            it = myLoadedResources.emplace(id, std::move(data)).first;
++        }
++        return {it->second.data(), static_cast<unsigned int>(it->second.size())};
++    }
++
++    BYTE *RetroFrame::GetResource(WORD id, LPCSTR lpType, uint32_t expectedSize)
++    {
++        const ExternalRom *rom = findExternalRom(id);
++        if (rom && rom->optional)
++        {
++            try
++            {
++                return LinuxFrame::GetResource(id, lpType, expectedSize);
++            }
++            catch (const std::exception &e)
++            {
++                // A card without its firmware: blank ROM space, so the machine still starts.
++                log_cb(RETRO_LOG_WARN, "%s\n", e.what());
++                auto &blank = myLoadedResources[id];
++                blank.assign(expectedSize, 0xFF);
++                return blank.data();
++            }
++        }
++        return LinuxFrame::GetResource(id, lpType, expectedSize);
++    }
++
++    void RetroFrame::GetBitmap(WORD id, LONG cb, LPVOID lpvBits)
++    {
++        try
++        {
++            LinuxFrame::GetBitmap(id, cb, lpvBits);
++        }
++        catch (const std::exception &e)
++        {
++            // The Pravets character sets are read at every start, whichever model runs: blank when not there.
++            const ExternalRom *rom = findExternalRom(id);
++            if (!rom || !rom->optional)
++            {
++                throw;
++            }
++            log_cb(RETRO_LOG_WARN, "%s\n", e.what());
++            memset(lpvBits, 0, cb);
++        }
++    }
++
+ } // namespace ra2
+diff --git a/source/frontends/libretro/retroframe.h b/source/frontends/libretro/retroframe.h
+index b1491d2..af18e76 100644
+--- a/source/frontends/libretro/retroframe.h
++++ b/source/frontends/libretro/retroframe.h
+@@ -3,6 +3,7 @@
+ #include "frontends/common2/gnuframe.h"
+ 
+ #include <vector>
++#include <map>
+ 
+ namespace ra2
+ {
+@@ -24,6 +25,11 @@ namespace ra2
+             uint32_t dwBufferSize, uint32_t nSampleRate, int nChannels, const char *pszVoiceName) override;
+ 
+         size_t GetFrameBufferLinePeriod() const;
++
++        // Kestrel Lab: ROMs not built into the core are read from <system>/applewin.
++        BYTE *GetResource(WORD id, LPCSTR lpType, uint32_t expectedSize) override;
++        void GetBitmap(WORD id, LONG cb, LPVOID lpvBits) override;
++        std::pair<const unsigned char *, unsigned int> GetResourceData(WORD id) const override;
+         LPBYTE GetMainMemoryReference() const;
+ 
+     protected:
+@@ -43,6 +49,8 @@ namespace ra2
+         uint8_t *myFrameBuffer = nullptr;
+ 
+         LPBYTE myMainMemoryReference = nullptr;
++
++        mutable std::map<WORD, std::vector<unsigned char>> myLoadedResources;
+     };
+ 
+ } // namespace ra2

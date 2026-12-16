@@ -329,7 +329,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .fdsBIOS: return file(Self.system.appending(path: "disksys.rom"))
         case .cdiBIOS: return ThirdBatchBIOS.installed(ThirdBatchBIOS.cdi)
         case .creatiVisionBIOS: return ThirdBatchBIOS.installed([ThirdBatchBIOS.creatiVision])
-        case .sega32xBIOS: return names(Self.system) { Self.sega32xBIOS.values.contains($0) }
+        case .sega32xBIOS: return names(Self.system) { Self.sega32xBIOSNames.values.contains($0) }
         case .segaCDBIOS: return names(Self.system) { LibretroCore.Kind.blastemCDBIOSNames.contains($0) }
         case .ti83ROM: return TI83ROM.installed
         }
@@ -501,7 +501,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
                 try Self.publish(Data(contentsOf: url), to: TI83ROM.folder.appending(path: name))
             case .sega32xBIOS:
                 // Told apart by size: the 68000's is 256 bytes, the Master SH-2's 2 KB and the Slave's 1 KB.
-                guard let name = Self.size(url).flatMap({ Self.sega32xBIOS[$0] }) else {
+                guard let name = Self.size(url).flatMap({ Self.sega32xBIOSNames[$0] }) else {
                     throw ImportError.wrongFile(String(format: "%@ isn't a 32X BIOS. Those dumps are 2 KB (Master SH-2), 1 KB (Slave SH-2) or 256 bytes (68000).".localized, url.lastPathComponent))
                 }
                 try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
@@ -680,7 +680,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
     }
 
     /// The 32X's BIOS files by size, under the names BlastEm opens (libblastem.c).
-    static let sega32xBIOS: [Int: String] = [2_048: "32X_M_BIOS.bin", 1_024: "32X_S_BIOS.bin", 256: "32X_G_BIOS.bin"]
+    static let sega32xBIOSNames: [Int: String] = [2_048: "32X_M_BIOS.bin", 1_024: "32X_S_BIOS.bin", 256: "32X_G_BIOS.bin"]
 
     /// The name BlastEm opens for a Sega CD BIOS, from the region its file name gives (bios_CD_U.bin, "us_scd2_9306.bin",
     /// "[BIOS] Mega-CD 2 (Japan)..."). Nil when the name says no region.

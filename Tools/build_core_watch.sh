@@ -98,7 +98,7 @@ package() {
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>$name</string>
-<key>CFBundleIdentifier</key><string>com.samgoldsteinm.kestrellab.watchcore.$core</string>
+<key>CFBundleIdentifier</key><string>com.samgoldsteinm.kestrellab.watchcore.${core//_/-}</string>
 <key>CFBundleName</key><string>$name</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>

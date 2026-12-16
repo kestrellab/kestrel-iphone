@@ -302,6 +302,9 @@ final class LibretroCore {
         case geargrafx = "geargrafx_libretro"
         /// Atari Lynx: Beetle Lynx, with the player's own lynxboot.img (Handy is the automatic pick).
         case beetleLynx = "mednafen_lynx_libretro"
+        /// BlastEm: the 32X's only core (with the player's own 32X BIOS), and a choice for the Genesis, Sega CD (with the
+        /// player's own Sega CD BIOS), Master System, Game Gear and SG-1000.
+        case blastem = "blastem_libretro"
 
         /// The game-engine cores: each opens its game's own data files from the game's folder.
         var isEngine: Bool { [.scummvm, .prboom, .tyrquake, .ecwolf, .nxengine, .easyrpg].contains(self) || Self.extrasEngines.contains(self) }
@@ -357,6 +360,7 @@ final class LibretroCore {
             case .saturn: saturn(for: file)
             // clownmdemu runs Mega CD games with its own stand-in BIOS.
             case .segaCD: .clownmdemu
+            case .sega32x: .blastem
             case .pcEngine: .pceFast
             case .ngp: .ngp
             case .wonderSwan: .wswan

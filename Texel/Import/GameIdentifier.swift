@@ -16,6 +16,7 @@ actor GameIdentifier {
         case .nes: ("metadat/no-intro/Nintendo - Nintendo Entertainment System.dat", .checksum)
         case .snes: ("metadat/no-intro/Nintendo - Super Nintendo Entertainment System.dat", .checksum)
         case .genesis: ("metadat/no-intro/Sega - Mega Drive - Genesis.dat", .checksum)
+        case .sega32x: ("metadat/no-intro/Sega - 32X.dat", .checksum)
         case .gb: ("metadat/no-intro/Nintendo - Game Boy.dat", .checksum)
         case .gbc: ("metadat/no-intro/Nintendo - Game Boy Color.dat", .checksum)
         case .n64: ("metadat/no-intro/Nintendo - Nintendo 64.dat", .checksum)

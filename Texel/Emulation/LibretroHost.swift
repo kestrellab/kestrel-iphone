@@ -248,6 +248,17 @@ extension LibretroCore.Kind {
             let colour = bytes[0x143] & 0x80 != 0
             let superGameBoy = bytes[0x146] == 0x03 && bytes[0x14B] == 0x33
             return superGameBoy && !colour ? ["mgba_gb_model": "Game Boy"] : [:]
+        case .blastem:
+            // BlastEm works the console out from the file; a game filed under another console (a .bin, say) runs as the
+            // console it is filed under. The Sega CD stays on Auto, which also finds 32X CD discs.
+            switch system {
+            case .genesis: return ["blastem_system_type": "gen"]
+            case .masterSystem: return ["blastem_system_type": "sms"]
+            case .gameGear: return ["blastem_system_type": "gg"]
+            case .sg1000: return ["blastem_system_type": "sg1000"]
+            case .sega32x: return ["blastem_system_type": "32x"]
+            default: return [:]
+            }
         case .gearsystem:
             // Gearsystem tells the consoles apart by file extension (.gg, .sg) and its own list of games. A game the
             // player filed under another console, or a plain .bin, runs as the console it is filed under.

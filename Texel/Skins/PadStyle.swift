@@ -179,8 +179,8 @@ struct PadStyle: Identifiable, Equatable {
             // The PC Engine pad: white plastic, a dark d-pad, black I and II buttons, dark SELECT and RUN.
             return make(shell: [0xE6E6E3, 0xC9C9C5], corner: 22, dpad: 0x26262A, face: 0x1E1E21, faceText: 0xEDEDF0,
                         key: 0x4A4B51, label: 0x2A2A2E)
-        case .segaCD:
-            // The black six-button Genesis pad sold alongside the Sega CD: dark caps with red letters, a grey START.
+        case .segaCD, .sega32x:
+            // The black six-button Genesis pad sold alongside the Sega CD and the 32X: dark caps with red letters, a grey START.
             return make(shell: [0x2A2A2D, 0x121213], corner: 52, dpad: 0x2B2B2E, face: 0x2A2A2D, faceText: 0xE2403A,
                         key: 0x9C9DA3, keyText: 0x202024, label: 0xC9CACF)
         case .arcade:
@@ -428,7 +428,7 @@ struct PadStyle: Identifiable, Equatable {
         case .dreamcast, .gb, .ps1, .n64: "Classic Gray"
         case .gba: "Indigo"
         case .gbc: "Grape"
-        case .genesis, .segaCD, .saturn, .ps2, .masterSystem, .gameGear: "Carbon Black"
+        case .genesis, .segaCD, .sega32x, .saturn, .ps2, .masterSystem, .gameGear: "Carbon Black"
         case .sg1000: "Classic Gray"
         case .pcEngine: "Classic White"
         case .atari2600: "Wood Grain"
@@ -1013,7 +1013,7 @@ struct PadSpec {
             return PadSpec(
                 faces: [Face(label: "II", pad: .b, x: -38, y: 0, size: 60), Face(label: "I", pad: .a, x: 38, y: 0, size: 60)],
                 keys: [Key(label: "Select", pad: .select), Key(label: "Run", pad: .start)])
-        case .segaCD:
+        case .segaCD, .sega32x:
             // The six-button pad: A B C along the bottom, the smaller X Y Z above, both rising to the right, MODE beside
             // START. clownmdemu reads them as on the Genesis.
             return PadSpec(

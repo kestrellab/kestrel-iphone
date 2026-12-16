@@ -602,7 +602,7 @@ struct ConsoleSkinLayout {
             for key in spec.keys { add(.key(key), .keys, wide ? 748 : 195, 268, 54, 28) }
             add(.menu, nil, wide ? 85 : 195, wide ? 327 : 45, 60, 26)
             stamp = point(wide ? 420 : 195, wide ? 330 : 101)
-        } else if system == .saturn || system == .segaCD {
+        } else if system == .saturn || system == .segaCD || system == .sega32x {
             // After the Saturn pad: L and R across the top corners, the d-pad on the left, A B C in a row with the smaller
             // X Y Z above them, both rising to the right, and START in the middle. The Sega CD's six-button pad is laid out
             // the same, with no L and R and with MODE beside START.

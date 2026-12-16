@@ -81,6 +81,7 @@ enum RomIdentifier {
         .nes: ["nes", "fds", "unf", "unif"],
         .snes: ["sfc", "smc", "fig", "swc", "bs"],
         .genesis: ["bin", "md", "gen", "smd"],
+        .sega32x: ["32x"],
         .segaCD: ["cue", "iso", "chd", "m3u"],
         .ps1: ["bin", "cue", "img", "mdf", "pbp", "toc", "cbn", "m3u", "chd", "iso", "exe"],
         .nds: ["nds", "dsi", "ids"],
@@ -381,6 +382,7 @@ enum RomIdentifier {
         case "nds", "dsi", "ids": return (.nds, true)
         case "md": return isMegaDriveImage(url) ? (GameSystem.genesis, true) : nil
         case "gen", "smd": return (.genesis, true)
+        case "32x": return (.sega32x, true)
         case "sms": return (.masterSystem, true)
         case "gg": return (.gameGear, true)
         // Sega's Othello Multivision ran SG-1000 cartridges.

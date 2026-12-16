@@ -40,6 +40,7 @@ struct AddingGamesGuide: View {
         Console(system: .atari2600, files: "A26, BIN", needs: "Nothing."),
         Console(system: .pcEngine, files: "PCE; BIN/CUE, CHD, CCD/IMG, TOC for CD-ROM² games", needs: "Nothing for HuCards. CD-ROM² games need a System Card from your own console (syscard3.pce)."),
         Console(system: .segaCD, files: "BIN/CUE, CHD, ISO, M3U", needs: "Nothing: the engine has its own stand-in BIOS. Its Sega CD support is still incomplete, so some games may not work."),
+        Console(system: .sega32x, files: "32X", needs: "The 32X BIOS from your own console: 32X_M_BIOS.bin and 32X_S_BIOS.bin (32X_G_BIOS.bin is optional). Add them in Settings › System files. Runs on BlastEm, which needs a recent iPhone for full speed."),
         Console(system: .masterSystem, files: "SMS, BIN, ROM", needs: "Nothing. A BIOS from your own Master System shows the Sega logo first."),
         Console(system: .gameGear, files: "GG, BIN, ROM", needs: "Nothing. A BIOS from your own Game Gear shows the Sega logo first."),
         Console(system: .sg1000, files: "SG, MV (Othello Multivision), BIN, ROM", needs: "Nothing."),
@@ -173,7 +174,6 @@ struct AddingGamesGuide: View {
     /// Consoles Kestrel Lab can't run yet, and why, so players know they aren't missing a setting.
     private static let notYet: [(String, String)] = [
         ("3DO", "The only 3DO emulator includes code whose licence doesn't allow commercial use, so it can't ship in Kestrel Lab."),
-        ("Sega 32X", "Both 32X emulators that run well are for non-commercial use only. MAME's 32X support is marked not working and would be too slow without JIT."),
     ]
 
     var body: some View {

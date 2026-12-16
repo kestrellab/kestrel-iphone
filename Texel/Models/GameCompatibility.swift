@@ -70,7 +70,7 @@ struct GameCompatibility: Decodable, Equatable {
     /// The game's own IDs, the way the list writes them. Reads the file, so call it off the main thread.
     static func ids(of file: URL, system: GameSystem) -> [String] {
         switch system {
-        case .nes, .snes, .genesis, .gb, .gbc, .gba, .n64, .nds, .sg1000, .masterSystem, .gameGear, .pcEngine, .atari2600, .lynx, .jaguar, .ngp, .wonderSwan, .virtualBoy:
+        case .nes, .snes, .genesis, .sega32x, .gb, .gbc, .gba, .n64, .nds, .sg1000, .masterSystem, .gameGear, .pcEngine, .atari2600, .lynx, .jaguar, .ngp, .wonderSwan, .virtualBoy:
             return GameIdentifier.checksums(of: file, system: system)
         case .intellivision, .colecoVision, .atari5200, .atari7800, .pokemonMini:
             return GameIdentifier.checksums(of: file, system: system)

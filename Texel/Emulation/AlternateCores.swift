@@ -7,15 +7,15 @@ import Foundation
 extension LibretroCore.Kind {
     /// The alternative cores, for the places that treat them together.
     static let alternates: Set<Self> = [.fceumm, .nestopia, .bsnes, .gpsp, .gambatte, .swanstation, .beetlePSX, .desmume,
-                                        .geargrafx, .beetleLynx]
+                                        .geargrafx, .beetleLynx, .blastem]
 
     /// The ones that open the game file themselves (their `need_fullpath` is true). Nestopia, Gambatte and Beetle Lynx
     /// read the game from memory.
-    static let alternatesFullPath: Set<Self> = [.fceumm, .bsnes, .gpsp, .swanstation, .beetlePSX, .desmume, .geargrafx]
+    static let alternatesFullPath: Set<Self> = [.fceumm, .bsnes, .gpsp, .swanstation, .beetlePSX, .desmume, .geargrafx, .blastem]
 
     /// Cores whose picture isn't square-pixelled and that say so (the NES, Super NES, PlayStation and PC Engine draw for a
     /// 4:3 TV). The handhelds' cores keep square pixels, like mGBA and melonDS.
-    static let alternatesReportedAspect: Set<Self> = [.fceumm, .nestopia, .bsnes, .swanstation, .beetlePSX, .geargrafx]
+    static let alternatesReportedAspect: Set<Self> = [.fceumm, .nestopia, .bsnes, .swanstation, .beetlePSX, .geargrafx, .blastem]
 
     /// Each game keeps the files these cores write to the save directory under the game's name (DeSmuME's .dsv saves,
     /// Beetle PSX's second memory card, the Famicom Disk System's disk writes...) in a folder of its own, like the third
@@ -60,6 +60,9 @@ extension LibretroCore.Kind {
     /// The PS1 BIOS names Beetle PSX opens (scph5500.bin for Japanese games, scph5501.bin American, scph5502.bin European).
     static let beetlePSXBIOSNames = ["scph5500.bin", "scph5501.bin", "scph5502.bin"]
 
+    /// The Sega CD BIOS names BlastEm opens (libblastem.c): American, European and Japanese, as Genesis Plus GX names them.
+    static let blastemCDBIOSNames = ["bios_CD_U.bin", "bios_CD_E.bin", "bios_CD_J.bin"]
+
     /// The extensions each alternative core opens, where it opens fewer than the console's automatic pick. Nil where it
     /// opens them all.
     static func alternateExtensions(for kind: Self) -> Set<String>? {
@@ -73,6 +76,9 @@ extension LibretroCore.Kind {
         case .beetleLynx: extensions = ["lnx", "lyx", "o"]
         // JollyCV as the ColecoVision's second core: not .ddp tapes (ADAM).
         case .jollycv: extensions = ["col", "cv", "rom", "bin"]
+        // BlastEm opens no .zip, .7z or .cso (the Genesis's .zip games and .ccd/.mds discs stay on ClownMDEmu).
+        case .blastem: extensions = ["md", "gen", "smd", "bin", "32x", "sms", "gg", "sg", "sg1", "sc", "rom", "mv",
+                                     "cue", "toc", "iso", "chd", "m3u"]
         default: return nil
         }
         return Set(extensions)
@@ -105,6 +111,10 @@ extension LibretroCore.Kind {
         // JollyCV's ColecoVision needs the console's BIOS (patches/jollycv-0001 reads the app's colecovision.rom). Only
         // asked for the ColecoVision: JollyCV is the CreatiVision's and My Vision's only core, so there is no choice there.
         case .jollycv: return inSystem(["colecovision.rom", "coleco.rom"])
+        // BlastEm has no stand-in Sega CD BIOS: discs need the player's own. Cartridges run without one.
+        case .blastem:
+            guard let ext = file?.pathExtension.lowercased(), ["cue", "toc", "iso", "chd", "m3u"].contains(ext) else { return true }
+            return inSystem(blastemCDBIOSNames)
         default: return true
         }
     }

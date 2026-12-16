@@ -17,7 +17,8 @@ enum CoreChoice {
     }
 
     /// The consoles with a choice, in the order Settings lists them.
-    static let consoles: [GameSystem] = [.nes, .snes, .gb, .gbc, .gba, .nds, .ps1, .pcEngine, .lynx, .colecoVision, .saturn, .ps2]
+    static let consoles: [GameSystem] = [.nes, .snes, .genesis, .segaCD, .masterSystem, .gameGear, .sg1000, .gb, .gbc, .gba, .nds, .ps1,
+                                         .pcEngine, .lynx, .colecoVision, .saturn, .ps2]
 
     /// Consoles with more than one core in this build.
     static var systems: [GameSystem] { consoles.filter { supports($0) } }
@@ -43,6 +44,21 @@ enum CoreChoice {
                            summary: "Accurate, with every add-on chip. Run-ahead, cheats and online play."),
                     Option(kind: .bsnes, name: "bsnes",
                            summary: "Near's accurate engine, with HD Mode 7 for sharper 3D-style maps. Heavier. No run-ahead or online play.")]
+        case .genesis:
+            return [Option(kind: .clownmdemu, name: "ClownMDEmu",
+                           summary: "Accurate and light. Run-ahead, cheats and online play."),
+                    Option(kind: .blastem, name: "BlastEm",
+                           summary: "Very accurate, down to the console's timing quirks. Heavier. No run-ahead or online play.")]
+        case .segaCD:
+            return [Option(kind: .clownmdemu, name: "ClownMDEmu",
+                           summary: "Runs without a BIOS (built-in stand-in). Online play. Its Sega CD support is still incomplete."),
+                    Option(kind: .blastem, name: "BlastEm",
+                           summary: "Accurate, with 32X CD games too. Needs your Sega CD BIOS in System files. Heavier. No online play.")]
+        case .masterSystem, .gameGear, .sg1000:
+            return [Option(kind: .gearsystem, name: "Gearsystem",
+                           summary: "Accurate and light. Run-ahead and cheats."),
+                    Option(kind: .blastem, name: "BlastEm",
+                           summary: "Accurate; a second engine for games Gearsystem gets wrong. No run-ahead or cheats.")]
         case .gb, .gbc:
             return [Option(kind: .mgba, name: "mGBA",
                            summary: "Fast and accurate. Run-ahead and cheats."),
@@ -117,6 +133,8 @@ enum CoreChoice {
             "Save states from the other core won't load. Each core keeps the Saturn's save memory in its own file, so in-game saves made on one core don't show on the other; switching back finds them again."
         case .ps2:
             "Save states from the other core won't load. Each core keeps its own memory cards, so in-game saves made on one core may not show on the other; switching back finds them again."
+        case .segaCD:
+            "Save states from the other core won't load. Each core keeps the Sega CD's save memory in its own file, so in-game saves made on one core don't show on the other; switching back finds them again."
         default:
             "Save states from the other core won't load. Battery saves (the game's own saves) carry over."
         }

@@ -1460,6 +1460,8 @@ enum GameLaunch {
         case .creatiVision: return SystemFile.creatiVisionBIOS.installed.isEmpty ? .creatiVisionBIOS : nil
         // The extras batch: Numero runs the player's own TI-83 ROM.
         case .ti83: return SystemFile.ti83ROM.installed.isEmpty ? .ti83ROM : nil
+        // BlastEm runs the 32X's two SH-2s from the player's own BIOS (libblastem.c refuses to start without them).
+        case .sega32x: return Set(SystemFile.sega32xBIOS.installed).isSuperset(of: ["32X_M_BIOS.bin", "32X_S_BIOS.bin"]) ? nil : .sega32xBIOS
         default: return nil
         }
     }

@@ -370,6 +370,9 @@ targets:
       - framework: Cores/jollycv_libretro.xcframework
         embed: true
         link: false
+      - framework: Cores/blastem_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/vemulator_libretro.xcframework
         embed: true
         link: false

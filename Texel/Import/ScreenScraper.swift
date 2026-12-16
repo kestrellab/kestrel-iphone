@@ -56,6 +56,7 @@ enum ScreenScraper {
         let ext = (fileName as NSString).pathExtension.lowercased()
         switch system {
         case .genesis: return 1
+        case .sega32x: return 19
         case .masterSystem: return 2
         case .nes: return 3
         case .snes: return 4

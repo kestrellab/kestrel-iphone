@@ -93,7 +93,7 @@ extension GameSystem {
             [(.a, "A"), (.b, "B"), (.x, "X"), (.y, "Y"), (.l, "L"), (.r, "R"), (.select, "Select"), (.start, "Start")]
         case .n3ds:
             [(.a, "A"), (.b, "B"), (.x, "X"), (.y, "Y"), (.l, "L"), (.r, "R"), (.l2, "ZL"), (.r2, "ZR"), (.select, "Select"), (.start, "Start")]
-        case .genesis, .segaCD:
+        case .genesis, .segaCD, .sega32x:
             [(.y, "A"), (.b, "B"), (.a, "C"), (.l, "X"), (.x, "Y"), (.r, "Z"), (.select, "Mode"), (.start, "Start")]
         // Gearsystem: button 1 is libretro B, 2 is A; Start is the console's Pause button and Select its Reset.
         case .sg1000:

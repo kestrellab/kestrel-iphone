@@ -28,6 +28,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
     case cdiBIOS, creatiVisionBIOS
     /// The extras batch: the computers' ROMs (Computers.extrasROMs), all needed, and the TI-83's.
     case fmTownsROMs, bbcMicroROMs, x16ROM, p2000tROMs, bkROMs, enterpriseROMs, ti83ROM
+    /// BlastEm's: the 32X's three BIOS ROMs (the two SH-2s' are needed) and the Sega CD's, which BlastEm needs for discs.
+    case sega32xBIOS, segaCDBIOS
 
     var id: String { rawValue }
 
@@ -98,6 +100,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .cdiBIOS: .cdi
         case .creatiVisionBIOS: .creatiVision
         case .ti83ROM: .ti83
+        case .sega32xBIOS: .sega32x
+        case .segaCDBIOS: .segaCD
         }
     }
 
@@ -150,6 +154,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .fdsBIOS: "Disk System BIOS (disksys.rom)"
         case .cdiBIOS: "BIOS (cdi200.rom, cdi220b.rom, vmpega.rom)"
         case .creatiVisionBIOS: "BIOS (bioscv.rom)"
+        case .sega32xBIOS: "BIOS (32X_M_BIOS.bin, 32X_S_BIOS.bin, 32X_G_BIOS.bin)"
+        case .segaCDBIOS: "BIOS (bios_CD_U.bin, bios_CD_E.bin, bios_CD_J.bin)"
         case .fmTownsROMs: "FM Towns ROMs (FMT_SYS, FMT_DOS, FMT_FNT, FMT_DIC)"
         case .bbcMicroROMs: "BBC Micro ROMs (MOS 1.20, BASIC II, DFS)"
         case .x16ROM: "KERNAL ROM (rom.bin)"
@@ -170,6 +176,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .pc98BIOS: .recommended
         case .odyssey2BIOS, .channelFBIOS, .scvBIOS, .cd32ROMs, .naomiBIOS: .required
         case .cdiBIOS, .creatiVisionBIOS: .required
+        case .sega32xBIOS: .required
         case .fmTownsROMs, .bbcMicroROMs, .x16ROM, .p2000tROMs, .bkROMs, .enterpriseROMs, .ti83ROM: .required
         case .switchFirmware, .atari5200BIOS: .recommended
         default: .optional
@@ -224,6 +231,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .naomiBIOS: "Needed for NAOMI and Atomiswave games: MAME's BIOS sets from your own board, zipped: naomi.zip (naomi2.zip for NAOMI 2 games, hod2bios.zip, f355bios.zip, airlbios.zip for those games) and awbios.zip for the Atomiswave. GD-ROM games also need their disc image, named as MAME names it (gdl-0001.chd)."
         case .fdsBIOS: "Needed for Famicom Disk System games (FDS): the 8 KB BIOS from your own Disk System. Cartridge games don't need it."
         case .cdiBIOS: "Needed for CD-i games: the 512 KB system ROM from your own CD-i player, cdi200.rom (a Mono-I NTSC player) or cdi220b.rom (PAL). Films and games that need the Digital Video Cartridge also need its 256 KB ROM (vmpega.rom)."
+        case .sega32xBIOS: "Needed for 32X games: the Master and Slave SH-2 BIOS (32X_M_BIOS.bin, 2 KB, and 32X_S_BIOS.bin, 1 KB) from your own 32X. The 256-byte 68000 BIOS (32X_G_BIOS.bin) is optional and helps a few games."
+        case .segaCDBIOS: "Not needed: the automatic engine (ClownMDEmu) has its own stand-in. BlastEm, the other choice in Settings › Emulator cores, needs the 128 KB BIOS from your own Sega CD for discs: bios_CD_U.bin (American), bios_CD_E.bin (European) or bios_CD_J.bin (Japanese)."
         case .creatiVisionBIOS: "Needed for CreatiVision games: the 2 KB BIOS from your own console (bioscv.rom). My Vision games need nothing."
         case .fmTownsROMs: "Needed for FM Towns games: FMT_SYS.ROM (256 KB), FMT_DOS.ROM (512 KB), FMT_FNT.ROM (256 KB) and FMT_DIC.ROM (512 KB) from your own FM Towns; FMT_F20.ROM (the 20-dot font) helps some games. Kestrel Lab doesn't include them."
         case .bbcMicroROMs: "Needed for BBC Micro games: MOS 1.20 (os12.rom), BASIC II (basic2.rom) and Acorn's 1770 DFS (dfs226.rom), 16 KB each, from your own Model B. Kestrel Lab's engine is built without Acorn's ROMs."
@@ -320,6 +329,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .fdsBIOS: return file(Self.system.appending(path: "disksys.rom"))
         case .cdiBIOS: return ThirdBatchBIOS.installed(ThirdBatchBIOS.cdi)
         case .creatiVisionBIOS: return ThirdBatchBIOS.installed([ThirdBatchBIOS.creatiVision])
+        case .sega32xBIOS: return names(Self.system) { Self.sega32xBIOS.values.contains($0) }
+        case .segaCDBIOS: return names(Self.system) { LibretroCore.Kind.blastemCDBIOSNames.contains($0) }
         case .ti83ROM: return TI83ROM.installed
         }
     }
@@ -488,6 +499,20 @@ enum SystemFile: String, CaseIterable, Identifiable {
                     throw ImportError.wrongFile(String(format: "%@ isn't a TI-83 ROM. A TI-83 Plus ROM is 512 KB, a Silver Edition's 2 MB and a TI-83's 256 KB.".localized, url.lastPathComponent))
                 }
                 try Self.publish(Data(contentsOf: url), to: TI83ROM.folder.appending(path: name))
+            case .sega32xBIOS:
+                // Told apart by size: the 68000's is 256 bytes, the Master SH-2's 2 KB and the Slave's 1 KB.
+                guard let name = Self.size(url).flatMap({ Self.sega32xBIOS[$0] }) else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a 32X BIOS. Those dumps are 2 KB (Master SH-2), 1 KB (Slave SH-2) or 256 bytes (68000).".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
+            case .segaCDBIOS:
+                guard Self.size(url) == 128 << 10 else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a Sega CD BIOS. Those dumps are exactly 128 KB.".localized, url.lastPathComponent))
+                }
+                guard let name = Self.segaCDBIOSName(for: url.lastPathComponent) else {
+                    throw ImportError.wrongFile(String(format: "Kestrel Lab can't tell which region %@ is for. Name it bios_CD_U.bin (American), bios_CD_E.bin (European) or bios_CD_J.bin (Japanese), then add it again.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
             case .fdsBIOS:
                 guard Self.size(url) == 8 << 10 else {
                     throw ImportError.wrongFile(String(format: "%@ isn't the Disk System BIOS. That dump is exactly 8 KB.".localized, url.lastPathComponent))
@@ -633,7 +658,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .c64ROMs: for name in installed { try? fm.removeItem(at: Computers.c64ROMURL(name)) }
         case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .atariSTTOS, .macROM, .x1ROM, .pc98BIOS, .appleIIROMs, .fmTownsROMs, .bbcMicroROMs, .x16ROM, .p2000tROMs, .bkROMs, .enterpriseROMs:
             if let system = computerSystem { Computers.removeROMs(for: system) }
-        case .odyssey2BIOS, .channelFBIOS, .scvBIOS, .cd32ROMs, .cdiBIOS, .creatiVisionBIOS, .ti83ROM:
+        case .odyssey2BIOS, .channelFBIOS, .scvBIOS, .cd32ROMs, .cdiBIOS, .creatiVisionBIOS, .ti83ROM, .sega32xBIOS, .segaCDBIOS:
             for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
         case .naomiBIOS: NaomiSets.removeAll()
         case .fdsBIOS: try? fm.removeItem(at: Self.system.appending(path: "disksys.rom"))
@@ -652,6 +677,21 @@ enum SystemFile: String, CaseIterable, Identifiable {
         let west = !words.isDisjoint(with: ["u", "us", "usa", "e", "eu", "eur", "europe", "pal"])
         guard japan != west else { return nil }
         return japan ? "sega_101.bin" : "mpr-17933.bin"
+    }
+
+    /// The 32X's BIOS files by size, under the names BlastEm opens (libblastem.c).
+    static let sega32xBIOS: [Int: String] = [2_048: "32X_M_BIOS.bin", 1_024: "32X_S_BIOS.bin", 256: "32X_G_BIOS.bin"]
+
+    /// The name BlastEm opens for a Sega CD BIOS, from the region its file name gives (bios_CD_U.bin, "us_scd2_9306.bin",
+    /// "[BIOS] Mega-CD 2 (Japan)..."). Nil when the name says no region.
+    private static func segaCDBIOSName(for fileName: String) -> String? {
+        let lower = fileName.lowercased()
+        if let name = LibretroCore.Kind.blastemCDBIOSNames.first(where: { $0.lowercased() == lower }) { return name }
+        let words = Set(lower.split(whereSeparator: { !$0.isLetter }).map(String.init))
+        if !words.isDisjoint(with: ["us", "usa", "u", "america", "na"]) { return "bios_CD_U.bin" }
+        if !words.isDisjoint(with: ["eu", "europe", "e", "pal"]) { return "bios_CD_E.bin" }
+        if !words.isDisjoint(with: ["jp", "japan", "j", "jap"]) { return "bios_CD_J.bin" }
+        return nil
     }
 
     private static func size(_ url: URL) -> Int? { (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize }
@@ -765,7 +805,7 @@ struct SystemFilesView: View {
     @State private var revision = 0
 
     private let leftSystems: [GameSystem] = [.nintendoSwitch, .wiiu, .ps2]
-    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine, .lynx, .arcade, .neoGeo, .neoGeoCD,
+    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .segaCD, .sega32x, .gba, .masterSystem, .gameGear, .pcEngine, .lynx, .arcade, .neoGeo, .neoGeoCD,
                                               .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx, .pokemonMini, .msx, .c64, .amiga,
                                               .pet, .appleII, .atari8bit, .vic20, .zxSpectrum, .x1, .pc98, .plus4, .mac, .c128, .atariST,
                                               .channelF, .odyssey2, .superCassetteVision, .cd32, .naomi, .nes, .cdi, .creatiVision,

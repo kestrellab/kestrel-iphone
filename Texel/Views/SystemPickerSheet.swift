@@ -27,6 +27,7 @@ extension GameSystem {
         case .pcEngine: return SystemPickerFacts("NEC", 1987, ["turbografx", "turbografx-16", "tg16", "tg-16", "pce", "pc engine cd", "turbografx-cd", "cd-rom2"])
         case .genesis: return SystemPickerFacts("Sega", 1988, ["mega drive", "megadrive", "md", "sega genesis"])
         case .segaCD: return SystemPickerFacts("Sega", 1991, ["mega cd", "mega-cd", "megacd", "scd"])
+        case .sega32x: return SystemPickerFacts("Sega", 1994, ["32x", "sega 32x", "mega drive 32x", "genesis 32x", "super 32x", "mars"])
         case .gb: return SystemPickerFacts("Nintendo", 1989, ["gameboy", "dmg", "super game boy", "sgb"])
         case .lynx: return SystemPickerFacts("Atari", 1989, ["atari lynx"])
         case .jaguar: return SystemPickerFacts("Atari", 1993, ["atari jaguar", "jag"])

@@ -66,7 +66,7 @@ enum ScreenEffect: String, Codable, CaseIterable, Identifiable {
 
     static let handhelds: Set<GameSystem> = [.gb, .lynx, .gameGear, .gbc, .ngp, .wonderSwan, .gba, .nds, .psp, .pokemonMini,
                                              .gameAndWatch, .supervision, .megaDuck, .arduboy, .vmu]
-    static let tvConsoles: Set<GameSystem> = [.atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .jaguar, .n64, .saturn, .ps1, .arcade, .neoGeo, .neoGeoCD,
+    static let tvConsoles: Set<GameSystem> = [.atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .sega32x, .jaguar, .n64, .saturn, .ps1, .arcade, .neoGeo, .neoGeoCD,
                                               .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx,
                                               .msx, .c64, .amiga, .dos,
                                               .pet, .appleII, .atari8bit, .vic20, .zx81, .zxSpectrum, .x1, .pc98, .amstradCPC, .plus4, .mac, .c128, .atariST,

@@ -28,6 +28,8 @@ enum BIOSDrop {
             "cdi200.rom": .cdiBIOS, "cdi220b.rom": .cdiBIOS, "vmpega.rom": .cdiBIOS,
             "bioscv.rom": .creatiVisionBIOS,
             "ti83.rom": .ti83ROM, "ti83plus.rom": .ti83ROM, "ti83se.rom": .ti83ROM,
+            "32x_m_bios.bin": .sega32xBIOS, "32x_s_bios.bin": .sega32xBIOS, "32x_g_bios.bin": .sega32xBIOS,
+            "bios_cd_u.bin": .segaCDBIOS, "bios_cd_e.bin": .segaCDBIOS, "bios_cd_j.bin": .segaCDBIOS,
         ]
         let c64 = ["kernal-901227-03.bin", "basic-901226-01.bin", "chargen-901225-01.bin", "dos1541ii-251968-03.bin",
                    "dos1541-325302-01+901229-05.bin"]

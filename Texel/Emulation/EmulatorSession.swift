@@ -236,9 +236,10 @@ private let inputStateCallback: RetroInputState = { port, requested, index, id i
     }
     // Device 1 is the standard joypad.
     guard device == RetroDevice.joypad else { return 0 }
-    if id == RetroDevice.joypadMask { return Int16(truncatingIfNeeded: input.current) }
+    let buttons = session.blastemPad ? EmulatorSession.blastemButtons(input.current) : input.current
+    if id == RetroDevice.joypadMask { return Int16(truncatingIfNeeded: buttons) }
     // 16 to 27: the shared keypad (GameInput.sharedKeypadSystems).
-    return id < 32 && input.current & (1 << id) != 0 ? 1 : 0
+    return id < 32 && buttons & (1 << id) != 0 ? 1 : 0
 }
 
 /// Runs one game in a libretro core: owns the emulation thread, frame output, audio, input and saves.
@@ -566,6 +567,20 @@ final class EmulatorSession {
     @ObservationIgnored private(set) var usesPointer = false
     /// An arcade light-gun game: touches on the picture aim and fire (`GameSurfaceView.aimsLightgun`).
     @ObservationIgnored private(set) var usesLightgun = false
+    /// BlastEm reads the Sega pad from other libretro buttons than ClownMDEmu and Gearsystem, whose layout the app's pads,
+    /// mappings and controllers use (`blastemButtons`).
+    @ObservationIgnored fileprivate var blastemPad = false
+
+    /// The app's Sega buttons (A on libretro Y, B on B, C on A, X on L, Y on X, Z on R; the Master System's 1 on B and 2
+    /// on A) moved to where BlastEm reads them (libblastem.c: A on B, B on A, C on R, X on Y, Y on X, Z on L; 1 is its B and
+    /// 2 its C). Everything else stays.
+    static func blastemButtons(_ mask: UInt32) -> UInt32 {
+        let moves: [(from: RetroPad, to: RetroPad)] = [(.y, .b), (.b, .a), (.a, .r), (.l, .y), (.x, .x), (.r, .l)]
+        var result = mask
+        for move in moves { result &= ~move.from.bit }
+        for move in moves where mask & move.from.bit != 0 { result |= move.to.bit }
+        return result
+    }
     @ObservationIgnored private var hardwareFrameSize = CGSize.zero
     /// Set when the core asked for an OpenGL ES context. Its context lives on the emulation thread.
     @ObservationIgnored fileprivate var openGLHooks: OpenGLRenderContext.Hooks?
@@ -862,6 +877,7 @@ final class EmulatorSession {
             #else
             let core = try LibretroCore(kind: kind)
             #endif
+            blastemPad = kind == .blastem
             // Cores that open the file themselves get only its path.
             romData = kind.needsFullPath ? Data() : try Data(contentsOf: fileURL, options: .mappedIfSafe)
             gameID = game.id

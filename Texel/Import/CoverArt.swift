@@ -300,6 +300,7 @@ actor CoverArt {
         case .nes: "Nintendo_-_Nintendo_Entertainment_System"
         case .snes: "Nintendo_-_Super_Nintendo_Entertainment_System"
         case .genesis: "Sega_-_Mega_Drive_-_Genesis"
+        case .sega32x: "Sega_-_32X"
         case .dreamcast: "Sega_-_Dreamcast"
         case .saturn: "Sega_-_Saturn"
         case .segaCD: "Sega_-_Mega-CD_-_Sega_CD"

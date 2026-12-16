@@ -55,6 +55,10 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     /// (TouchHLE.swift), which runs them itself rather than as a libretro core.
     case iphoneOS
 
+    // MARK: Sega 32X (Sega32X.swift)
+    /// The Genesis's 32X add-on (1994), on BlastEm with the player's own 32X BIOS. The tabs show it after the Sega CD.
+    case sega32x
+
     /// Game engines: the game is its own data files, played on a re-creation of its engine.
     var isEngine: Bool { [.scummvm, .doom, .quake, .wolf3d, .caveStory, .rpgMaker].contains(self) || GameSystem.extrasEngines.contains(self) }
     /// Home computers: a keyboard (on screen or attached), disks to change, and for some a mouse.
@@ -75,7 +79,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .wiiu: 5 // One Wii U GamePad and up to four Pro Controllers.
         case .dreamcast, .gamecube, .wii, .n64: 4
-        case .atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .jaguar, .saturn, .ps1, .ps2, .arcade, .neoGeo, .neoGeoCD: 2
+        case .atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .sega32x, .jaguar, .saturn, .ps1, .ps2, .arcade, .neoGeo, .neoGeoCD: 2
         case .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx: 2
         // Two joystick ports; DOS games read one pad through DOSBox Pure's mapper.
         case .msx, .c64, .amiga: 2
@@ -108,6 +112,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .pcEngine: "PC Engine"
         case .genesis: "Genesis"
         case .segaCD: "Sega CD"
+        case .sega32x: "Sega 32X"
         case .gb: "Game Boy"
         case .gbc: "Game Boy Color"
         case .n64: "Nintendo 64"
@@ -178,6 +183,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .pcEngine: "PCE"
         case .genesis: "GEN"
         case .segaCD: "SCD"
+        case .sega32x: "32X"
         case .gb: "GB"
         case .gbc: "GBC"
         case .n64: "N64"
@@ -268,7 +274,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         }
         for system in GameSystem.allCases {
             // Placed by hand below, so adding it moved no other console's colour.
-            if system == .jaguar || GameSystem.secondBatch.contains(system) || GameSystem.thirdBatch.contains(system) || GameSystem.extrasBatch.contains(system) { continue }
+            if system == .jaguar || system == .sega32x || GameSystem.secondBatch.contains(system) || GameSystem.thirdBatch.contains(system) || GameSystem.extrasBatch.contains(system) { continue }
             // The computers have their own warm hues (below), off the consoles' arc, and so do the fantasy consoles.
             if system.isComputer || system.isFantasy { continue }
             // So do the game engines (below).
@@ -283,6 +289,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         for (offset, system) in waiting.enumerated() { result[system] = previous + 0.5 * Double(offset + 1) }
         // The Jaguar sits in its tab place, between the Lynx and the Game Gear (between the Game Boy and Game Boy Color).
         if let lynx = result[.lynx], let gameGear = result[.gameGear] { result[.jaguar] = (lynx + gameGear) / 2 }
+        // The 32X sits in its tab place too, between the Sega CD and the Game Boy.
+        if let segaCD = result[.segaCD], let gb = result[.gb] { result[.sega32x] = (segaCD + gb) / 2 }
         // The second batch, each between the two consoles it sits between in the tabs, so no other colour moves.
         for (system, after, before, place) in GameSystem.secondBatchPlaces {
             if let low = result[after], let high = result[before] { result[system] = low + (high - low) * place }
@@ -311,7 +319,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .nds, .n3ds: 1.1
         case .lynx, .ngp, .wonderSwan: 0.78
         case .psp, .nintendoSwitch: 0.58
-        case .atari2600, .nes, .sg1000, .masterSystem, .gameGear, .virtualBoy, .jaguar, .genesis, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
+        case .atari2600, .nes, .sg1000, .masterSystem, .gameGear, .virtualBoy, .jaguar, .genesis, .sega32x, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
         // Arcade art is the game's flyer, upright like a box.
         case .arcade: 0.71
         // AES cartridge boxes are upright; Neo Geo CD games came in CD cases.
@@ -406,6 +414,9 @@ extension GameSystem {
         }
         placeThirdBatch(in: &order)
         placeExtras(in: &order)
+        // The 32X, last in `allCases`, goes after the Sega CD.
+        order.removeAll { $0 == .sega32x }
+        order.insert(.sega32x, at: order.firstIndex(of: .segaCD).map { $0 + 1 } ?? order.count)
         return order
     }()
 }

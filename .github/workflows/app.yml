@@ -164,9 +164,10 @@ jobs:
           google=$(printf '%s' "${GOOGLE_IOS_CLIENT_PREFIX:-}" | tr -d '[:space:]'); google=${google%.apps.googleusercontent.com}
           extra=(); [[ -n "$google" ]] && extra+=("TEXEL_GOOGLE_CLIENT_PREFIX=$google")
           echo "Google Drive: ${google:+client set}${google:-not set up}" >> "$GITHUB_STEP_SUMMARY"
+          # No -sdk: the destination picks iOS for the app, and the embedded Apple Watch app (KestrelWatch) builds for watchOS.
           xcodebuild -project Texel.xcodeproj -scheme Texel -configuration Release \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS="$conds" ${extra[@]+"${extra[@]}"} \
-            -sdk iphoneos -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGNING_ALLOWED=NO \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             archive 2>&1 | tee archive.log | grep -E "error:|warning: .*(sign|entitle)|ARCHIVE" | head -60

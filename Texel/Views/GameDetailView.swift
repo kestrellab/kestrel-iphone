@@ -290,6 +290,7 @@ struct GameDetailView: View {
                 detailChips(game)
                 playButton
                 netplayButton(game)
+                watchButton(game)
                 notices(game)
                 // Not lazy, so a controller can reach cells below the screen (they report where they are only once built).
                 EqualColumns(columns: 2, spacing: 10, rowSpacing: 10) {
@@ -397,6 +398,7 @@ struct GameDetailView: View {
                         detailChips(game)
                         playButton
                         netplayButton(game)
+                        watchButton(game)
                         notices(game)
                         EqualColumns(columns: short ? 3 : 2, spacing: short ? 8 : 10, rowSpacing: short ? 8 : 10) {
                             if game.system.supportsMapping { controlsMenu(game, height: buttonHeight, compact: true) }
@@ -514,6 +516,35 @@ struct GameDetailView: View {
         .buttonStyle(PressableStyle())
         .padFocusable("play", cornerRadius: 18, action: play)
         .accessibilityIdentifier("detail.play")
+    }
+
+    /// Sends a Game Boy, Color or Advance game to the Apple Watch app (WatchTransfer).
+    @ViewBuilder
+    private func watchButton(_ game: Game) -> some View {
+        let transfer = WatchTransfer.shared
+        if !game.isDemo, WatchTransfer.supports(game.system), transfer.watchAppInstalled {
+            let state = transfer.states[game.id] ?? .idle
+            let send = {
+                let file = library.fileURL(for: game)
+                transfer.send(file, game: game.id, name: game.displayTitle.replacingOccurrences(of: "/", with: "-") + "." + file.pathExtension.lowercased())
+            }
+            VStack(spacing: 4) {
+                Button(action: send) {
+                    Label(state == .sending ? "Sending to Apple Watch…" : (state == .sent ? "On your Apple Watch" : "Send to Apple Watch"),
+                          systemImage: state == .sent ? "checkmark.circle.fill" : "applewatch")
+                        .font(.callout.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .glassCard(cornerRadius: 14)
+                }
+                .buttonStyle(PressableStyle())
+                .disabled(state == .sending)
+                .padFocusable("watch", cornerRadius: 14, action: send)
+                .accessibilityIdentifier("detail.watch")
+                if case .failed(let message) = state {
+                    Text(message).font(.caption).foregroundStyle(.white.opacity(0.7))
+                }
+            }
+        }
     }
 
     /// Online play with a friend (Netplay), for games whose console can play it.

@@ -120,6 +120,11 @@ final class PCNetplay {
     /// interpreter and the core's own BIOS (kestrel-android docs/online-cores.md, section 6), so no BIOS file has to match.
     static let roomOptions: [GameSystem: [String: String]] = [
         .ps1: ["pcsx_rearmed_drc": "disabled", "pcsx_rearmed_bios": "HLE"],
+        // Game Boy, Color and Advance: mGBA's own built-in start-up code on every device, never a player's BIOS file, which
+        // rooms don't compare (agreed with Android and the PC, 2026-12-16).
+        .gb: ["mgba_use_bios": "OFF", "mgba_skip_bios": "ON"],
+        .gbc: ["mgba_use_bios": "OFF", "mgba_skip_bios": "ON"],
+        .gba: ["mgba_use_bios": "OFF", "mgba_skip_bios": "ON"],
         // GameCube (section 6, Android's OnlinePlay.roomOptions): the cached interpreter on one thread, the sound chip's
         // program read rather than run, nothing the graphics chip draws read back by the game, and nothing that lets one
         // device run ahead of another.

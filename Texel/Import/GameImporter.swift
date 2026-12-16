@@ -195,7 +195,7 @@ final class ImportSession {
         }
         let batch = candidates
         let root = scratch
-        let games = await Task.detached { GameCubeDiscSet.combine(batch, in: root) }.value
+        let games = await Task.detached { FloppyDiskSet.combine(GameCubeDiscSet.combine(batch, in: root), in: root) }.value
         for var game in games {
             // Cartridge dumps in shared formats (.bin, .rom): a checksum match in a console's No-Intro list beats the
             // header guess, and settles a guess the importer would otherwise ask about.

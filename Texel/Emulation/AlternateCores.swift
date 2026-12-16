@@ -65,9 +65,11 @@ extension LibretroCore.Kind {
     /// or LeafGreen (hacks keep theirs) or a hack's own (MONE, PUVV); a Game Boy title starting POKE, PM_ or PK, but not
     /// Pinball, the card games or Puzzle Challenge.
     static func isPokemonGame(_ file: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
+        // A file that can't be read yet (still in iCloud) goes by its name, as Android does for cloud files.
+        let byName = file.lastPathComponent.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).contains("pokemon")
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return byName }
         defer { try? handle.close() }
-        guard let header = try? handle.read(upToCount: 0x150) else { return false }
+        guard let header = try? handle.read(upToCount: 0x150), header.count >= 0x150 || file.pathExtension.lowercased() != "gba" else { return byName }
         let bytes = [UInt8](header)
         func text(_ offset: Int, _ length: Int) -> String {
             guard bytes.count >= offset + length else { return "" }

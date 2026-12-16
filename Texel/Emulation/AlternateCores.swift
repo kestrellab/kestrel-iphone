@@ -60,18 +60,28 @@ extension LibretroCore.Kind {
     /// The PS1 BIOS names Beetle PSX opens (scph5500.bin for Japanese games, scph5501.bin American, scph5502.bin European).
     static let beetlePSXBIOSNames = ["scph5500.bin", "scph5501.bin", "scph5502.bin"]
 
-    /// True for a Game Boy, Color or Advance cartridge whose header title starts POKEMON (every Pokémon game and most hacks
-    /// of them: "POKEMON RED", "POKEMON_GLDAAUE", "POKEMON EMER"). The GBA's title is at 0xA0, the Game Boy's at 0x134.
+    /// The games PokeDaisy's companion follows, by the same test as its own launcher (pokedaisy linux/main.c's
+    /// pokemon_rom) so every Kestrel app offers it for the same games: a GBA game code of Ruby, Sapphire, Emerald, FireRed
+    /// or LeafGreen (hacks keep theirs) or a hack's own (MONE, PUVV); a Game Boy title starting POKE, PM_ or PK, but not
+    /// Pinball, the card games or Puzzle Challenge.
     static func isPokemonGame(_ file: URL) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
         defer { try? handle.close() }
-        guard let header = try? handle.read(upToCount: 0x144) else { return false }
+        guard let header = try? handle.read(upToCount: 0x150) else { return false }
         let bytes = [UInt8](header)
-        let title = Array("POKEMON".utf8)
-        func titled(at offset: Int) -> Bool {
-            bytes.count >= offset + title.count && Array(bytes[offset..<offset + title.count]) == title
+        func text(_ offset: Int, _ length: Int) -> String {
+            guard bytes.count >= offset + length else { return "" }
+            return String(decoding: bytes[offset..<offset + length], as: UTF8.self)
         }
-        return titled(at: 0xA0) || titled(at: 0x134)
+        if file.pathExtension.lowercased() == "gba" {
+            let code = text(0xAC, 4)
+            return ["BPR", "BPG", "BPE", "AXV", "AXP"].contains(String(code.prefix(3))) || ["MONE", "PUVV"].contains(code)
+        }
+        let title = text(0x134, 16)
+        if ["POKECARD", "POKEPINBALL", "POKEMON PC", "POKEMONPC", "POKEMON-CG", "POKEMON PINB"].contains(where: title.hasPrefix) {
+            return false
+        }
+        return title.hasPrefix("POKE") || title.hasPrefix("PM_") || title.hasPrefix("PK")
     }
 
     /// The Sega CD BIOS names BlastEm opens (libblastem.c): American, European and Japanese, as Genesis Plus GX names them.

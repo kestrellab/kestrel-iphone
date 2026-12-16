@@ -378,7 +378,7 @@ enum ConsoleControlArtwork {
                 // The Remote's letters and numbers are printed in a plain light grey.
                 legend(face.label, size: outside ? 13 : (kidney ? rect.height * 0.36 : top.height * (system == .wii ? 0.40 : 0.43)), ink: outside ? style.label : ink,
                        at: at, emboss: ![.wii, .wiiu, .nintendoSwitch].contains(system), weight: [.wii, .wiiu, .nintendoSwitch].contains(system) ? .medium : nil,
-                       kidney ? context : c)
+                       fit: outside ? rect.width + 24 : (kidney ? rect.width : top.width) * 0.8, kidney ? context : c)
             }
         case .key(let key) where system == .psp && (key.pad == .start || key.pad == .select):
             pspTab(key.label.uppercased(), in: rect, pressed: pressed, context)
@@ -485,7 +485,7 @@ enum ConsoleControlArtwork {
             ConsoleShellArtwork.innerShade(face, color: .white.opacity(0.4), radius: 1, offset: CGSize(width: 0, height: 1.3), context)
             context.stroke(face, with: .color(.black.opacity(0.35)), lineWidth: 0.8)
             legend(key.label.uppercased(), size: 14, ink: style.keyText, at: CGPoint(x: box.midX + (right ? 2 : -2), y: box.midY + (pressed ? 0.8 : 0)),
-                   emboss: false, weight: .semibold, context)
+                   emboss: false, weight: .semibold, fit: box.width - 14, context)
         case .key(let key) where (system == .wiiu || (system == .nintendoSwitch && !overlay)) && (control.group == .leftShoulders || control.group == .rightShoulders):
             wiiUShoulder(key.label, in: rect, right: control.group == .rightShoulders, style: style, pressed: pressed, crystal: crystal, context)
         case .key(let key) where system == .nds && rect.width >= 130:
@@ -627,7 +627,7 @@ enum ConsoleControlArtwork {
                 } else {
                     legend(key.label.uppercased(), size: key.label.count > 2 ? 9.5 : 13.5, ink: style.keyText,
                            at: CGPoint(x: top.midX, y: top.midY), emboss: system != .wii && system != .wiiu,
-                           weight: system == .wii || system == .wiiu ? .medium : nil, context)
+                           weight: system == .wii || system == .wiiu ? .medium : nil, fit: top.width - 10, context)
                 }
             }
         case .menu:
@@ -795,10 +795,19 @@ enum ConsoleControlArtwork {
     }
 
     /// Raised lettering: lit along its top edge, casting a short shadow below, as moulded or embossed text is.
-    private static func legend(_ text: String, size: CGFloat, ink: Color, at point: CGPoint, emboss: Bool = true, italic: Bool = false,
-                               anchor: UnitPoint = .center, weight: Font.Weight? = nil, _ ctx: GraphicsContext) {
-        let font = Font.system(size: size, weight: weight ?? (italic ? .heavy : .bold))
-        let word = Text(text).font(italic ? font.italic() : font).tracking(text.count > 2 ? 0.65 : 0)
+    /// `fit`: the widest the word may be; a longer name ("LEFT CLICK", "Fire 2") is set smaller to stay on its button.
+    private static func legend(_ text: String, size requested: CGFloat, ink: Color, at point: CGPoint, emboss: Bool = true, italic: Bool = false,
+                               anchor: UnitPoint = .center, weight: Font.Weight? = nil, fit: CGFloat? = nil, _ ctx: GraphicsContext) {
+        func word(_ size: CGFloat) -> Text {
+            let font = Font.system(size: size, weight: weight ?? (italic ? .heavy : .bold))
+            return Text(text).font(italic ? font.italic() : font).tracking(text.count > 2 ? 0.65 : 0)
+        }
+        var size = requested
+        if let fit, fit > 0 {
+            let width = ctx.resolve(word(size)).measure(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)).width
+            if width > fit { size = max(5, size * fit / width) }
+        }
+        let word = word(size)
         if emboss {
             let step = max(0.6, size * 0.07)
             var shade = ctx

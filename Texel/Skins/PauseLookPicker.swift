@@ -47,6 +47,9 @@ struct PauseLookPicker: View {
             HStack(spacing: 6) {
                 choice(.skin, "Console skin", "rectangle.portrait.bottomhalf.inset.filled", selected: display == .skin)
                 choice(.overlay, "Full view", "arrow.up.left.and.arrow.down.right", selected: display == .overlay)
+                if system.isComputer {
+                    choice(.keyboard, "Keyboard", "keyboard", selected: display == .keyboard)
+                }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Controller look".localized)

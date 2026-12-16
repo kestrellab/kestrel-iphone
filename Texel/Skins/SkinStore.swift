@@ -4,7 +4,8 @@ import ZIPFoundation
 
 import SwiftUI
 
-enum ControllerDisplay: String { case skin, overlay }
+/// `keyboard`: the home computers' keyboard skin, the game picture above a full keyboard in place of a pad.
+enum ControllerDisplay: String { case skin, overlay, keyboard }
 
 /// How the full-screen overlay's buttons look: the console's own controls (its colours, d-pad and plates) made
 /// see-through, plain clear glass, or glass tinted in a colour the player picks.

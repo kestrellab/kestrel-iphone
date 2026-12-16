@@ -332,6 +332,9 @@ struct PlayerView: View {
                 // Adjust picture moves what `gamePicture` draws; the DS keyboard, the turned DS and imported skins place
                 // their screens themselves.
                 let adjustable = !dsKeyboard && book == nil && imported == nil
+                // The computers' keyboard skin: the picture above a full keyboard, used while the touch controls show.
+                let keyboardSkin = game.system.isComputer && showsTouchPad && session.computer != nil
+                    && skins.display(for: game.system) == .keyboard
                 ZStack {
                     if dsKeyboard {
                         DSSingleScreen(session: session, panel: .top)
@@ -363,6 +366,11 @@ struct PlayerView: View {
                         }
                     } else if let book, let bookPages {
                         DSBookPair(session: session, book: book, size: geo.size, pages: bookPages)
+                    } else if keyboardSkin, let computer = session.computer {
+                        KeyboardPlayArea(size: geo.size, landscape: landscape, aspect: aspect, system: game.system, input: computer) { size in
+                            gamePicture(in: size, landscape: displayWide, arrangement: arrangement, fill: false)
+                                .pictureAdjustment(picture, space: size, landscape: landscape, aspect: aspect, enabled: !pictureOnTV)
+                        }
                     } else if let imported {
                         DeltaSkinPlayArea(session: session, layout: imported, size: geo.size, onAction: skinAction)
                     } else if splitAtHinge, let picture = duo.screen, let controls = duo.controls {
@@ -398,7 +406,8 @@ struct PlayerView: View {
                                 .pictureAdjustment(picture, space: size, landscape: landscape, aspect: aspect, enabled: !pictureOnTV)
                         }
                     }
-                    playerHUD(showMenuButton: !showsTouchPad || (!skinHasMenu && !overlay) || (book != nil && !bookSkin))
+                    playerHUD(showMenuButton: !showsTouchPad || (!skinHasMenu && !overlay) || (book != nil && !bookSkin) || keyboardSkin,
+                              keyboardDocked: keyboardSkin)
                 }
                 // The turned DS skin reports where its screens are in this space.
                 .coordinateSpace(.named("player"))
@@ -634,7 +643,7 @@ struct PlayerView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func playerHUD(showMenuButton: Bool) -> some View {
+    private func playerHUD(showMenuButton: Bool, keyboardDocked: Bool = false) -> some View {
         VStack {
             HStack {
                 if showClockInGame {
@@ -667,7 +676,7 @@ struct PlayerView: View {
                     .touchOnlyControl()
                     .accessibilityIdentifier("jaguar.keypad.toggle")
                 }
-                if game.system.hasKeyboard {
+                if game.system.hasKeyboard && !keyboardDocked {
                     Button { withAnimation(.easeOut(duration: 0.15)) { showComputerKeyboard.toggle() } } label: {
                         Image(systemName: showComputerKeyboard ? "keyboard.fill" : "keyboard")
                             .font(.system(size: 15, weight: .bold))
@@ -720,7 +729,7 @@ struct PlayerView: View {
                 .transition(.opacity)
             }
             Spacer()
-            if game.system.hasKeyboard && showComputerKeyboard, let computer = session.computer {
+            if game.system.hasKeyboard && showComputerKeyboard && !keyboardDocked, let computer = session.computer {
                 ComputerKeyboard(system: game.system, input: computer)
                     .frame(maxWidth: 940)
                     .padding(.bottom, 8)

@@ -125,6 +125,7 @@ struct InGameControls: ViewModifier {
                             Picker("Display", selection: Binding(get: { skins.display(for: game.system) }, set: { skins.setDisplay($0, for: game.system) })) {
                                 Text("Console skin").tag(ControllerDisplay.skin)
                                 Text("Full-screen overlay").tag(ControllerDisplay.overlay)
+                                if game.system.isComputer { Text("Keyboard").tag(ControllerDisplay.keyboard) }
                             }
                             .pickerStyle(.segmented)
                             if skins.display(for: game.system) == .overlay {

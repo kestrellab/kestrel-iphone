@@ -63,7 +63,7 @@ struct SkinPickerView: View {
                 }
                 if let note { Text(note.localized).font(.footnote).foregroundStyle(.secondary) }
                 if skins.skins(for: system).isEmpty {
-                    Text("Import a .deltaskin file made for \(system.name). Skins made by the community belong to their authors, so Kestrel Lab doesn't include any.")
+                    Text("Import a .deltaskin or .manicskin file made for \(system.name). Skins made by the community belong to their authors, so Kestrel Lab doesn't include any.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 12)], spacing: 12) {

@@ -16,6 +16,7 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>com.rileytestut.delta.skin</string>
+				<string>com.samgoldsteinm.kestrellab.manicskin</string>
 			</array>
 		</dict>
 		<dict>
@@ -189,6 +190,24 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>deltaskin</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.content</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Manic Controller Skin</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.samgoldsteinm.kestrellab.manicskin</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>manicskin</string>
 				</array>
 			</dict>
 		</dict>

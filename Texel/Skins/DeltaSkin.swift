@@ -100,7 +100,21 @@ struct DeltaSkin: Identifiable {
         case "n64": [.n64]
         case "ds", "nds": [.nds]
         case "ps1", "psx": [.ps1]
-        case "genesis", "megadrive": [.genesis]
+        case "genesis", "megadrive", "md": [.genesis]
+        // Other consoles Manic EMU's skins (.manicskin) name.
+        case "fds": [.nes]
+        case "3ds": [.n3ds]
+        case "psp": [.psp]
+        case "ms", "sms", "mastersystem": [.masterSystem]
+        case "gg", "gamegear": [.gameGear]
+        case "sg1000", "sg": [.sg1000]
+        case "mcd", "segacd", "megacd": [.segaCD]
+        case "32x", "sega32x": [.sega32x]
+        case "ss", "saturn": [.saturn]
+        case "dc", "dreamcast": [.dreamcast]
+        case "pce", "pcengine", "tg16": [.pcEngine]
+        case "ngp", "ngpc": [.ngp]
+        case "vb", "virtualboy": [.virtualBoy]
         default: []
         }
     }

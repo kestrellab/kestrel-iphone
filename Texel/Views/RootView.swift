@@ -141,7 +141,7 @@ struct RootView: View {
             }
             if DeepLink.shared.handle(url) { return }
             guard url.isFileURL else { return }
-            if url.pathExtension.lowercased() == "deltaskin" {
+            if ["deltaskin", "manicskin"].contains(url.pathExtension.lowercased()) {
                 // A skin opened from Files or another app goes to the skin library, not the game importer.
                 if let skin = try? skins.importController(from: url) {
                     for system in skin.systems {

@@ -613,6 +613,7 @@ targets:
             LSHandlerRank: Alternate
             LSItemContentTypes:
               - com.rileytestut.delta.skin
+              - com.samgoldsteinm.kestrellab.manicskin
           - CFBundleTypeName: Game or archive
             LSHandlerRank: Alternate
             LSItemContentTypes:
@@ -626,6 +627,12 @@ targets:
             UTTypeConformsTo: [public.data, public.content]
             UTTypeTagSpecification:
               public.filename-extension: [deltaskin]
+          # Manic EMU's skins: the same zip of info.json and images.
+          - UTTypeIdentifier: com.samgoldsteinm.kestrellab.manicskin
+            UTTypeDescription: Manic Controller Skin
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [manicskin]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.samgoldsteinm.kestrellab

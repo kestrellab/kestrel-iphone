@@ -977,6 +977,10 @@ final class EmulatorSession {
             // runs them (it sends every option it sets).
             if let pcRoom, pcJoiner { overrides = pcRoom.hostOptions }
             if pcRoom != nil, let forced = PCNetplay.roomOptions[game.system] { overrides.merge(forced) { _, room in room } }
+            // Online GameCube and Wii: new shaders are built in the background and what needs them is skipped for those
+            // frames, instead of the game stopping while they compile. Only the picture differs: rooms keep EFB access and
+            // bounding box off, so nothing drawn gets back into the game. Each device's own (isLocalOption).
+            if (pcRoom != nil || match != nil), kind == .dolphin { overrides["dolphin_shader_compilation_mode"] = "3" }
             // A large console's match (kestrel-android docs/online-cores.md, section 4): what every device sets, so the start
             // depends on neither this device's clock nor chance. Dolphin reads the clock from the environment below.
             if let start = pcRoom?.matchStart {

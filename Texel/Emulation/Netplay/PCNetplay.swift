@@ -185,12 +185,15 @@ final class PCNetplay {
         let key = game.id.uuidString
         let system = game.system.rawValue
         let gameTitle = game.title
+        // The options this phone will run the game with (EmulatorSession), so a guest runs the same ones.
+        let own = kind.optionDefaults(for: game.system, file: file)
+            .merging(GamePreferences.read(game.id).launchOptions(for: game.system, kind: kind)) { _, chosen in chosen }
         Task.detached(priority: .userInitiated) {
             do {
                 let identity = try Self.identity(of: file, cacheKey: key)
                 let info = PCNetplayGame(title: gameTitle, system: system, sha256: identity.sha256, contentKey: identity.contentKey,
                                          size: identity.size, core: kind.rawValue,
-                                         options: Self.announcedOptions(GameSystem(rawValue: system)))
+                                         options: Self.announcedOptions(GameSystem(rawValue: system), own: own))
                 var offer = info
                 offer.build = Self.builds[kind]
                 offer.bios = Self.biosFingerprints(GameSystem(rawValue: system), options: offer.options)
@@ -601,11 +604,13 @@ final class PCNetplay {
         }
     }
 
-    /// What a host announces in game.options: the options that pick its system file, and the room's forced options, as
-    /// Android and the PC announce them (theirs are every option with the room's on top), so a guest that applies only
-    /// the host's options still runs the room's.
-    static func announcedOptions(_ system: GameSystem?) -> [String: String] {
-        var options = biosOptions(system)
+    /// What a host announces in game.options, as Android and the PC announce theirs (kestrel-android
+    /// docs/online-cores.md, section 1): every option it sets except the ones that only change its own picture or sound,
+    /// the options that pick its system file, and the room's forced options on top. A guest runs exactly these, so a
+    /// setting this player changed for the game (a GameCube's clock rate or language, say) is the guest's too.
+    static func announcedOptions(_ system: GameSystem?, own: [String: String] = [:]) -> [String: String] {
+        var options = own.filter { !Netplay.isLocalOption($0.key) }
+        options.merge(biosOptions(system)) { _, bios in bios }
         if let system, let forced = roomOptions[system] { options.merge(forced) { _, room in room } }
         return options
     }

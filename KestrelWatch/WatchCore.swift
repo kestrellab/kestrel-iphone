@@ -101,13 +101,12 @@ final class WatchCore {
         systemPath = Array(system.path.utf8CString)
 
         WatchCore.current = self
-        typealias SetCallback<T> = @convention(c) (T) -> Void
-        symbol("retro_set_environment", SetCallback<RetroEnvironment>.self)?(watchEnvironment)
-        symbol("retro_set_video_refresh", SetCallback<RetroVideoRefresh>.self)?(watchVideo)
-        symbol("retro_set_audio_sample", SetCallback<RetroAudioSample>.self)?(watchAudioSample)
-        symbol("retro_set_audio_sample_batch", SetCallback<RetroAudioSampleBatch>.self)?(watchAudioBatch)
-        symbol("retro_set_input_poll", SetCallback<RetroInputPoll>.self)?(watchInputPoll)
-        symbol("retro_set_input_state", SetCallback<RetroInputState>.self)?(watchInputState)
+        symbol("retro_set_environment", (@convention(c) (RetroEnvironment) -> Void).self)?(watchEnvironment)
+        symbol("retro_set_video_refresh", (@convention(c) (RetroVideoRefresh) -> Void).self)?(watchVideo)
+        symbol("retro_set_audio_sample", (@convention(c) (RetroAudioSample) -> Void).self)?(watchAudioSample)
+        symbol("retro_set_audio_sample_batch", (@convention(c) (RetroAudioSampleBatch) -> Void).self)?(watchAudioBatch)
+        symbol("retro_set_input_poll", (@convention(c) (RetroInputPoll) -> Void).self)?(watchInputPoll)
+        symbol("retro_set_input_state", (@convention(c) (RetroInputState) -> Void).self)?(watchInputState)
         symbol("retro_init", (@convention(c) () -> Void).self)?()
 
         guard let data = try? Data(contentsOf: game) else {

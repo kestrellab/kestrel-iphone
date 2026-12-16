@@ -20,6 +20,9 @@ case "$core" in
     # The alternative cores (Tools/build_core_alternates.sh) and JollyCV: they read game, BIOS and save files.
     fceumm_libretro|nestopia_libretro|bsnes_libretro|gpsp_libretro|gambatte_libretro|swanstation_libretro|mednafen_psx_hw_libretro|desmume_libretro|geargrafx_libretro|mednafen_lynx_libretro|jollycv_libretro|blastem_libretro|pokedaisy_gbc_libretro)
         manifest=ContainerFiles ;;
+    # Home computers, second set (Tools/build_core_computers2.sh).
+    fuse_libretro|cap32_libretro|atari800_libretro|hatari_libretro|vice_xvic_libretro|vice_x128_libretro|vice_xplus4_libretro|vice_xpet_libretro|81_libretro|minivmac_libretro|x1_libretro|np2kai_libretro|applewin_libretro)
+        manifest=ContainerFiles ;;
     *)
         echo "Review privacy API usage for $core before packaging it." >&2
         exit 1 ;;

@@ -23,6 +23,9 @@ case "$core" in
     # Home computers, second set (Tools/build_core_computers2.sh).
     fuse_libretro|cap32_libretro|atari800_libretro|hatari_libretro|vice_xvic_libretro|vice_x128_libretro|vice_xplus4_libretro|vice_xpet_libretro|81_libretro|minivmac_libretro|x1_libretro|np2kai_libretro|applewin_libretro)
         manifest=ContainerFiles ;;
+    # The Apple Watch app's cores (Tools/build_core_watch.sh): they read game and save files.
+    watch_gambatte_libretro|watch_mgba_libretro)
+        manifest=ContainerFiles ;;
     *)
         echo "Review privacy API usage for $core before packaging it." >&2
         exit 1 ;;

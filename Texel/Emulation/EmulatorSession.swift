@@ -861,9 +861,11 @@ final class EmulatorSession {
         if game.system == .nds && NintendoWFC.usesDSCore(game: game.id) { chosenEngine = LibretroCore.Kind.melondsDS }
         // A room with a PC or Android plays on the core every app shares, for this session only; the game keeps its own
         // (fastest) core otherwise.
+        var roomLibrary: String?
         if NetplayLobby.shared.match(for: game.id) == nil, PCNetplay.shared.attachment(for: game.id) != nil,
            let shared = PCNetplay.crossPlayCores[game.system] {
             chosenEngine = shared
+            roomLibrary = PCNetplay.roomLibraries[game.system]
         }
         // Quake II's mission packs are builds of their own, picked in Game settings (ExtrasBatch.swift).
         let engine: LibretroCore.Kind? = game.system == .quake2 ? LibretroCore.Kind.quake2Pack(GamePreferences.read(game.id).computerModel) : chosenEngine
@@ -873,9 +875,9 @@ final class EmulatorSession {
         }
         do {
             #if DEBUG
-            let core = try stillPicture ? LibretroCore(stillPictureAs: kind) : LibretroCore(kind: kind)
+            let core = try stillPicture ? LibretroCore(stillPictureAs: kind) : LibretroCore(kind: kind, library: roomLibrary)
             #else
-            let core = try LibretroCore(kind: kind)
+            let core = try LibretroCore(kind: kind, library: roomLibrary)
             #endif
             blastemPad = kind == .blastem
             // Cores that open the file themselves get only its path.
@@ -1005,6 +1007,14 @@ final class EmulatorSession {
                 // MAME's save folder is the match's: it reads the host's NVRAM from <folder>/mame/nvram/<set> and writes
                 // there, so the player's own isn't touched (a host gets the match's back when the game closes).
                 if kind == .mame { gameSaveDirectory = try CoreSaveDirectory(start.folder) }
+            }
+            // Joining a room the small way (the host's state is loaded): a core that keeps its saves as files of its own
+            // (Beetle Saturn's backup RAM, the Sega CD's) plays from an empty folder, so the guest's own saves are never
+            // opened or written (online-cores.md, section 5).
+            if pcJoiner, pcRoom?.matchStart == nil, gameSaveDirectory != nil {
+                let guest = FileManager.default.temporaryDirectory.appending(path: "RoomGuestSaves", directoryHint: .isDirectory)
+                try? FileManager.default.removeItem(at: guest)
+                gameSaveDirectory = try CoreSaveDirectory(guest)
             }
             LibretroHost.prepare(for: kind, overrides: overrides, netplay: match != nil || pcJoiner, exactOptions: pcJoiner)
             // Controller rumble: the core is offered the rumble interface only when it is on for this game.

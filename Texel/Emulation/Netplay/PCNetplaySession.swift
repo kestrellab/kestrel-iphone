@@ -392,6 +392,8 @@ final class PCNetplaySession: @unchecked Sendable {
         var hello = false, ready = false, inGame = false
         /// The lobby (section 7): let into the game at Start (or later, on a small console); its 23 status.
         var admitted = false
+        /// An app from before the lobby (its hello signal had no "v" 3): played as before, its hello starts the game.
+        var legacy = false
         var lobbyStatus = "checking"
         var builds: [String] = []
         var device = ""
@@ -658,7 +660,7 @@ final class PCNetplaySession: @unchecked Sendable {
         let json: [String: Any] = ["players": players, "build": roomBuild.map { $0 as Any } ?? NSNull()]
         guard let data = try? JSONSerialization.data(withJSONObject: json) else { return }
         let message = [Self.msgLobby] + [UInt8](data)
-        for case let peer? in peers where peer.hello { peer.outbox.append(message) }
+        for case let peer? in peers where peer.hello && !peer.legacy { peer.outbox.append(message) }
     }
 
     private func lobbyChanged(_ newcomer: Bool) {
@@ -819,16 +821,16 @@ final class PCNetplaySession: @unchecked Sendable {
             let why = (data["why"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "That room is full".localized
             gameKnown.finish(.failure(PCNetplayError(why)))
         case "hello" where isHost:
-            if let peer = peers.compactMap({ $0 }).first(where: { $0.lobbyID == from }),
-               ((data["v"] as? NSNumber)?.intValue ?? 1) < Self.lobbyVersion {
-                // An app from before the lobby: it would expect the game at once (section 7).
-                roomLog("%@ has an app from before the lobby", peer.name)
+            let legacy = ((data["v"] as? NSNumber)?.intValue ?? 1) < Self.lobbyVersion
+            if legacy, isLarge, matchStarted, let peer = peers.compactMap({ $0 }).first(where: { $0.lobbyID == from }) {
+                // An app from before the lobby, as before: a large console's match that has begun takes nobody in.
                 peers[peer.slot] = nil
-                notice(String(format: "%@ needs to update Kestrel Lab to join.".localized, peer.name))
-                let refusal: [String: Any] = ["kind": "full", "why": "Update Kestrel Lab to join this room."]
+                let refusal: [String: Any] = ["kind": "full", "why": "The match has begun. Ask the host to start again to join."]
                 Task { await self.lobby.signal(to: from, refusal) }
             } else if let peer = peers.compactMap({ $0 }).first(where: { $0.lobbyID == from }) {
-                roomLog("%@ said hello", peer.name)
+                // An app from before the lobby plays as it did: its hello starts the game (or resyncs it) at once.
+                peer.legacy = legacy
+                roomLog("%@ said hello%@", peer.name, legacy ? " (an app from before the lobby)" : "")
                 peer.candidates = Self.parseCandidates(data["candidates"])
                 peer.probingUntil = Self.now + 25
                 permit = peer.candidates
@@ -992,6 +994,25 @@ final class PCNetplaySession: @unchecked Sendable {
         guard let type = message.first else { return }
         let body = Array(message.dropFirst())
         switch type {
+        case Self.msgHello where isHost && peer.legacy:
+            // An app from before the lobby, exactly as before: it comes into the game at once.
+            peer.hello = true
+            peer.admitted = true
+            peer.lobbyStatus = "ready"
+            peer.name = String(decoding: body, as: UTF8.self)
+            names[peer.slot] = peer.name
+            roomStarted = true
+            if roomBuild == nil { roomBuild = game?.build }
+            if isLarge {
+                // Everyone starts the match together (online-cores.md section 4).
+                matchStarted = true
+                notice(String(format: "%@ joined. Starting the match…".localized, peer.name))
+            } else {
+                notice(String(format: "%@ joined. Sending the game…".localized, peer.name))
+            }
+            broadcastLobby()
+            resync()
+            lobbyChanged(false)
         case Self.msgHello where isHost:
             // Hello only takes a seat in the lobby (section 7): the host's Start lets everyone in together.
             peer.hello = true

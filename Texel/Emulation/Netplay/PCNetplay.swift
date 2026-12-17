@@ -91,7 +91,16 @@ final class PCNetplay {
         // Arcade (MAME): the large way too, every device starting cold from the host's NVRAM and clock; checked by its
         // state every 600 frames, as MAME's memory for libretro isn't safe to read.
         .arcade: .mame,
+        // Nintendo 64 and Saturn: the small way, checked by memory, as on Android. N64 rooms load a copy of the core built
+        // without fast-math or fused multiply-adds (roomLibraries); Saturn rooms run Beetle Saturn, never Yabause, with
+        // the player's own BIOS, which must be the host's.
+        .n64: .mupen, .saturn: .beetleSaturn,
     ]
+
+    /// Rooms that load another build of their core than the one the game plays on alone: the same source, patches and
+    /// options, built so its arithmetic comes out as the PC's and Android's (Tools/build_core_classic.sh). The usual copy
+    /// keeps its speed for playing alone.
+    static let roomLibraries: [GameSystem: String] = [.n64: "mupen64plus_next_online_libretro"]
 
     /// Each room core's build (kestrel-android docs/online-cores.md, section 1), the same text on Android and Windows:
     /// the revision of the framework's SOURCE and patch set k1 (that core's patches all three apps share). When a core's
@@ -115,10 +124,15 @@ final class PCNetplay {
         .blueMSX: "bluemsx_libretro@75de53a3+k1:interp",
         .pcsx: "pcsx_rearmed_libretro@7b0e8f8f+k1:interp",
         .geolith: "geolith_libretro@b165a0df+k1:interp",
-        // Dolphin's k1: the determinism patch (dolphin-0010), the interpreter's (0003, 0005) and 0006, the same in all three apps.
-        .dolphin: "dolphin_libretro@0863ee37+k1:interp",
+        // Dolphin's k2: the determinism patch (dolphin-0010, with the room's NTSC-U fallback region), the interpreter's
+        // (0003, 0005) and 0006, the same in all three apps, built with nothing fused (-ffp-contract=off).
+        .dolphin: "dolphin_libretro@0863ee37+k2:interp",
         // MAME's k1: mame-0001 (alg laserdisc), 0002 (NVRAM flush) and 0003 (the room's clock), the same in all three apps.
         .mame: "mame_libretro@cbcc8281+k2:interp",
+        // Nintendo 64: the room copy, with mupen64plus_next-0003 (room clock and seed), no fast-math and nothing fused.
+        .mupen: "mupen64plus_next_libretro@15bada85+k2:interp",
+        // Saturn: beetle_saturn-0001 (the room's clock, kestrel_rtc), nothing fused.
+        .beetleSaturn: "mednafen_saturn_libretro@673f3e5b+k2:interp",
     ]
 
     /// Options every player's game runs with in a room of this console, whatever each player chose: PlayStation on the
@@ -142,10 +156,16 @@ final class PCNetplay {
         // games itself, as LibretroHost's defaults for MAME.
         .arcade: ["mame_rotation_mode": "internal", "mame_softlists_enable": "disabled", "mame_mouse_enable": "disabled",
                   "mame_buttons_profiles": "disabled", "mame_cheats_enable": "disabled", "mame_boot_to_osd": "disabled"],
+        // Nintendo 64 (section 6, Android's OnlinePlay.roomOptions): the cached interpreter, the sound and graphics programs
+        // read rather than run, one thread, and nothing the graphics chip draws copied back into the console's memory.
+        .n64: ["mupen64plus-cpucore": "cached_interpreter", "mupen64plus-rsp-plugin": "hle",
+               "mupen64plus-rdp-plugin": "gliden64", "mupen64plus-ThreadedRenderer": "False",
+               "mupen64plus-EnableCopyColorToRDRAM": "Off", "mupen64plus-EnableCopyDepthToRDRAM": "Off",
+               "mupen64plus-EnableCopyAuxToRDRAM": "False"],
     ]
 
     /// Consoles first played online in welcome version 2: a host that names no build is an older app, with other cores.
-    private static let needsBuild: Set<GameSystem> = [.atari2600, .colecoVision, .intellivision, .atari5200, .msx, .ps1, .neoGeo, .segaCD, .gamecube, .arcade]
+    private static let needsBuild: Set<GameSystem> = [.atari2600, .colecoVision, .intellivision, .atari5200, .msx, .ps1, .neoGeo, .segaCD, .gamecube, .arcade, .n64, .saturn]
 
     static func supports(_ game: Game, file: URL?) -> Bool {
         // The game's own core choice doesn't matter: the room plays on the shared core for that session only, and the
@@ -166,6 +186,8 @@ final class PCNetplay {
         // GameCube: one disc image in a format Android reads as it is (its whole file is the key on both), and whose
         // header names the game's memory card saves. Not a list of discs (.m3u), nor .tgc, .elf or .dol.
         if game.system == .gamecube { return !["iso", "gcm", "ciso", "gcz", "rvz", "wia"].contains(ext) }
+        // Saturn: a .cue with its tracks (keyed as the Sega CD's), never .chd, .iso or a list of discs.
+        if game.system == .saturn { return ext != "cue" }
         guard game.system == .pcEngine else { return false }
         return ["cue", "chd", "ccd", "iso", "m3u", "toc"].contains(ext)
     }
@@ -192,6 +214,12 @@ final class PCNetplay {
         // The room checks an arcade game by its state, so a set MAME can't save states for (no "v" in its list) can't host.
         if game.system == .arcade, let set = ArcadeSets.set(for: file), !set.supportsSaveStates {
             stage = .ended("MAME can't keep this game's place, so it can't be played online.".localized)
+            return
+        }
+        // Saturn rooms run Beetle Saturn, which needs the player's own BIOS.
+        if game.system == .saturn, !LibretroCore.Kind.saturnBIOSNames.contains(where: {
+            FileManager.default.fileExists(atPath: Self.systemFolder.appending(path: $0).path) }) {
+            stage = .ended("Online Saturn games need your own Saturn BIOS. Add it in Settings › System files, then try again.".localized)
             return
         }
         isHost = true
@@ -627,6 +655,8 @@ final class PCNetplay {
         case .intellivision: return [["exec.bin"], ["grom.bin"]]
         case .neoGeo: return [[options["geolith_system_type"] == "aes" ? "aes.zip" : "neogeo.zip"]]
         case .atari5200: return options["a5200_bios"] == "official" ? [["5200.rom"]] : []
+        // Which of the two Beetle Saturn reads depends on the disc's region, so each one the host has must be the same.
+        case .saturn: return LibretroCore.Kind.saturnBIOSNames.map { [$0] }
         default: return []
         }
     }

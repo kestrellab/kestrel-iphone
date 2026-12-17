@@ -96,6 +96,14 @@ final class WatchLibrary: NSObject, WCSessionDelegate {
 
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
         apply(context: session.receivedApplicationContext)
+        askForMissingCovers(session)
+    }
+
+    /// Games without a cover (sent before covers went along) get theirs from the phone, once a session.
+    private func askForMissingCovers(_ session: WCSession) {
+        guard session.activationState == .activated else { return }
+        let missing = games.filter { $0.cover == nil && UUID(uuidString: $0.id) != nil }.map(\.id)
+        if !missing.isEmpty { session.transferUserInfo(["needCovers": missing]) }
     }
 
     func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {

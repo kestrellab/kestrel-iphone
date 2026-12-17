@@ -50,7 +50,10 @@ struct TexelApp: App {
                 .environment(skins)
                 .environment(mappings)
                 .environment(touchLayouts)
-                .task { if !ScreenshotMode.isOn { cloudSync.attach(library) } }
+                .task {
+                    WatchTransfer.shared.library = library
+                    if !ScreenshotMode.isOn { cloudSync.attach(library) }
+                }
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     cloudSync.foreground(phase == .active)
                     music.spotify.setForeground(phase == .active)

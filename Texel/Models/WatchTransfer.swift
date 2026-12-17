@@ -15,6 +15,8 @@ final class WatchTransfer: NSObject, WCSessionDelegate {
     private(set) var states: [UUID: State] = [:]
     /// The watch app is installed on a paired watch.
     private(set) var watchAppInstalled = false
+    /// The library, for covers the watch asks for (TexelApp sets it).
+    @ObservationIgnored weak var library: LibraryStore?
 
     private override init() {
         super.init()
@@ -47,7 +49,7 @@ final class WatchTransfer: NSObject, WCSessionDelegate {
             "kind": "game", "game": id, "title": game.displayTitle, "system": game.system.rawValue,
             "ext": file.pathExtension.lowercased(),
         ])
-        if let art = coverThumbnail(for: game.id) {
+        if let art = coverThumbnail(for: game) {
             session.transferFile(art, metadata: ["kind": "art", "game": id])
         }
         // Lynx games start without it, but the player's own boot ROM runs the console's start-up first, as on the phone.
@@ -72,19 +74,21 @@ final class WatchTransfer: NSObject, WCSessionDelegate {
         try? WCSession.default.updateApplicationContext(["theme": values])
     }
 
-    /// The game's box art (or another kind), 240 pixels across, as a JPEG in the temporary folder.
-    private func coverThumbnail(for id: UUID) -> URL? {
-        guard let source = [ArtKind.box, .portrait, .wide].lazy.map({ CoverFiles.url(for: id, kind: $0) })
-                .first(where: { FileManager.default.fileExists(atPath: $0.path) }),
-              let image = UIImage(contentsOfFile: source.path) else { return nil }
-        let scale = min(1, 240 / max(image.size.width, image.size.height))
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+    /// The game's cover as the iPhone library shows it (box art first, then the closest to square, older saved covers
+    /// included), 240 pixels on its long side, as a JPEG in the temporary folder.
+    private func coverThumbnail(for game: Game) -> URL? {
+        guard let image = CoverFiles.image(for: game, preferring: .box, fitting: 1) else { return nil }
+        let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        guard pixels.width > 0, pixels.height > 0 else { return nil }
+        let factor = min(1, 240 / max(pixels.width, pixels.height))
+        let size = CGSize(width: (pixels.width * factor).rounded(), height: (pixels.height * factor).rounded())
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
+        format.opaque = true
         let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
         guard let data = small.jpegData(compressionQuality: 0.8) else { return nil }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("watch-art-\(id.uuidString).jpg")
-        return (try? data.write(to: url)) != nil ? url : nil
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("watch-art-\(game.id.uuidString).jpg")
+        return (try? data.write(to: url, options: .atomic)) != nil ? url : nil
     }
 
     // MARK: WCSessionDelegate
@@ -107,6 +111,18 @@ final class WatchTransfer: NSObject, WCSessionDelegate {
 
     func sessionDidDeactivate(_ session: WCSession) {
         session.activate()
+    }
+
+    /// The watch asks for the covers of games it has without one (sent before covers went along, or before the game had art).
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        guard let ids = userInfo["needCovers"] as? [String] else { return }
+        DispatchQueue.main.async {
+            guard let library = self.library else { return }
+            for id in ids.compactMap(UUID.init(uuidString:)) {
+                guard let game = library.games.first(where: { $0.id == id }), let art = self.coverThumbnail(for: game) else { continue }
+                session.transferFile(art, metadata: ["kind": "art", "game": id.uuidString])
+            }
+        }
     }
 
     func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {

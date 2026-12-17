@@ -1027,7 +1027,9 @@ final class PCNetplaySession: @unchecked Sendable {
         case Self.msgStatus where isHost:
             guard let json = (try? JSONSerialization.jsonObject(with: Data(body))) as? [String: Any] else { break }
             peer.lobbyStatus = json["status"] as? String ?? "checking"
-            peer.builds = (json["builds"] as? [Any])?.compactMap { $0 as? String } ?? []
+            // At most 16 labels, each a valid build (section 7, as the PC and Android read them).
+            peer.builds = Array(((json["builds"] as? [Any])?.compactMap { $0 as? String } ?? [])
+                .filter { $0.count > 2 && $0.count <= 128 && $0.contains("@") }.prefix(16))
             peer.device = json["device"] as? String ?? ""
             // A small console that has begun takes a late joiner as soon as it is ready on the room's build.
             if roomStarted, !isLarge, peer.hello, !peer.admitted, peer.lobbyStatus == "ready", let build = roomBuild,

@@ -118,7 +118,7 @@ final class PCNetplay {
         // Dolphin's k1: the determinism patch (dolphin-0010), the interpreter's (0003, 0005) and 0006, the same in all three apps.
         .dolphin: "dolphin_libretro@0863ee37+k1:interp",
         // MAME's k1: mame-0001 (alg laserdisc), 0002 (NVRAM flush) and 0003 (the room's clock), the same in all three apps.
-        .mame: "mame_libretro@cbcc8281+k1:interp",
+        .mame: "mame_libretro@cbcc8281+k2:interp",
     ]
 
     /// Options every player's game runs with in a room of this console, whatever each player chose: PlayStation on the

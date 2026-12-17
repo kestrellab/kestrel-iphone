@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import ZIPFoundation
 
@@ -351,6 +352,66 @@ enum ArcadeSets {
         for (item, file) in wanted where !fm.fileExists(atPath: romsFolder.appendingPathComponent(item).path) {
             try? fm.createSymbolicLink(at: romsFolder.appendingPathComponent(item), withDestinationURL: file)
         }
+    }
+
+    // MARK: Online rooms
+
+    /// Where MAME keeps a game's NVRAM inside its save folder: "mame/nvram/<set>", flat, the set being the name the core
+    /// opens the game by (its file's).
+    static func nvramPath(of file: URL) -> String {
+        let name = file.deletingPathExtension().lastPathComponent.lowercased()
+        return "mame/nvram/" + (aliases[name] ?? name)
+    }
+
+    /// An arcade game in an online room (kestrel-android docs/online-cores.md, "arcade"): "mame:<set>:" and the lower-case
+    /// SHA-256 of the CRC-32s MAME's list gives for the set and every set it reads (its parents, their BIOS, and its device
+    /// sets with ROMs) that are among the player's files, sorted, each as eight lower-case hex digits and a line feed. So
+    /// the same ROMs match however they are zipped or named, and another parent or BIOS gives another key, as on Android
+    /// (ArcadeSets.onlineKey). Nil when the set's own file can't be read. Off the main thread.
+    static func onlineKey(of file: URL) -> String? {
+        guard let name = Self.name(of: file), let set = table.sets[name], let own = archiveFiles(file) else { return nil }
+        var wanted = Set(set.crcs)
+        var present = Set(own.map { $0.crc })
+        for other in setsRead(by: name) {
+            wanted.formUnion(table.sets[other]?.crcs ?? [])
+            if let url = locateForKey(other, beside: file), let files = archiveFiles(url) { present.formUnion(files.map { $0.crc }) }
+        }
+        let lines = wanted.filter { present.contains($0) }.map { String(format: "%08x", $0) }.sorted().map { $0 + "\n" }.joined()
+        let digest = SHA256.hash(data: Data(lines.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "mame:" + name + ":" + digest
+    }
+
+    /// Every other set a game reads ROMs from, as Android's ArcadeSets.needs: its parents (nearest first), the BIOS of it
+    /// and each parent, and its device sets that have ROMs of their own.
+    private static func setsRead(by name: String) -> [String] {
+        var chain: [String] = []
+        var next: String? = name
+        while let current = next, !chain.contains(current), let set = table.sets[current] {
+            chain.append(current)
+            next = set.parent
+        }
+        let devices = (table.sets[name]?.devices ?? []).filter { table.sets[$0]?.crcs.isEmpty == false }
+        var sets: [String] = []
+        for other in Array(chain.dropFirst()) + chain.compactMap({ table.sets[$0]?.bios }) + devices where other != name && !sets.contains(other) {
+            sets.append(other)
+        }
+        return sets
+    }
+
+    /// Where a set the key counts is: beside the game, in System/mame/bios or System/mame/roms (the library's sets), or
+    /// for the Neo Geo BIOS the neogeo.zip in System that Neo Geo games use, as Android looks.
+    private static func locateForKey(_ set: String, beside file: URL) -> URL? {
+        for folder in [file.deletingLastPathComponent(), biosFolder, romsFolder] {
+            for ext in extensions {
+                let url = folder.appendingPathComponent(set + "." + ext)
+                if FileManager.default.fileExists(atPath: url.path) { return url }
+            }
+        }
+        if set == "neogeo" {
+            let shared = mameFolder.deletingLastPathComponent().appendingPathComponent("neogeo.zip")
+            if FileManager.default.fileExists(atPath: shared.path) { return shared }
+        }
+        return nil
     }
 
     // MARK: Why a game didn't start

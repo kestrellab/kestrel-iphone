@@ -677,13 +677,15 @@ enum NetplaySaves {
         return saves
     }
 
-    /// A fresh folder holding the match's saves.
-    static func writeMatchFolder(_ saves: [(name: String, data: Data)]) -> URL? {
+    /// A fresh folder holding the match's saves, or holding them `inside` a folder of its own (an arcade game's
+    /// "mame/nvram/<set>", the match folder then being MAME's save folder).
+    static func writeMatchFolder(_ saves: [(name: String, data: Data)], inside: String? = nil) -> URL? {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("NetplayCard-" + UUID().uuidString, isDirectory: true)
+        let into = inside.map { folder.appendingPathComponent($0, isDirectory: true) } ?? folder
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
             for save in saves where !save.name.contains("/") && !save.name.hasPrefix(".") {
-                try save.data.write(to: folder.appendingPathComponent(save.name), options: .atomic)
+                try save.data.write(to: into.appendingPathComponent(save.name), options: .atomic)
             }
             return folder
         } catch {
@@ -693,6 +695,20 @@ enum NetplaySaves {
 
     /// The host keeps what the match saved for this game.
     static func copyBack(from folder: URL, game: Game, file: URL) {
+        // An arcade game: MAME's NVRAM for the set from the match folder (its save folder) into System's, where MAME keeps it.
+        if game.system == .arcade {
+            let path = ArcadeSets.nvramPath(of: file)
+            let from = folder.appendingPathComponent(path, isDirectory: true)
+            let into = support.appendingPathComponent("System", isDirectory: true).appendingPathComponent(path, isDirectory: true)
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: from.path) else { return }
+            try? FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
+            for name in names where !name.hasPrefix(".") {
+                guard let data = try? Data(contentsOf: from.appendingPathComponent(name)) else { continue }
+                let target = into.appendingPathComponent(name)
+                if (try? Data(contentsOf: target)) != data { try? data.write(to: target, options: .atomic) }
+            }
+            return
+        }
         guard let card = cardFolder(game: game, file: file),
               let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
         try? FileManager.default.createDirectory(at: card.folder, withIntermediateDirectories: true)

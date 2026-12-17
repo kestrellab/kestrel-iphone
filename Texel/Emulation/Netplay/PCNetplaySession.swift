@@ -247,7 +247,12 @@ final class PCNetplaySession: @unchecked Sendable {
     /// Large consoles (online-cores.md section 4, "20 start, exactly"): no state is ever sent. When a friend arrives the
     /// host sends its saves (message 20), every device starts the game again from cold with only those and the host's
     /// clock, and the room is closed to newcomers. Checked by memory; a difference or a leaver ends the match.
-    private static let largeSystems: Set<String> = ["gamecube"]
+    private static let largeSystems: Set<String> = ["gamecube", "arcade"]
+    /// Large consoles checked by their state instead of their memory (online-cores.md section 4): MAME, whose memory for
+    /// libretro pairs one memory bank's start with another's size, so it isn't safe to read. The SHA-1 of the state every
+    /// 600 frames, sent as 16 check, never 21.
+    private static let stateChecked: Set<String> = ["arcade"]
+    private static let stateCheckEvery = 600
     /// A save package, unpacked.
     private static let maxPackage = 16 << 20
 
@@ -305,7 +310,11 @@ final class PCNetplaySession: @unchecked Sendable {
     /// The memory check: the SHA-1 of each frame's piece of memory, 120 pieces to a check; the last frame taken.
     private var memoryHash = Insecure.SHA1()
     private var memoryTaken = -1
-    private var checksMemory: Bool { game.map { Self.memoryChecked.contains($0.system) || Self.largeSystems.contains($0.system) } ?? false }
+    private var checksMemory: Bool {
+        game.map { (Self.memoryChecked.contains($0.system) || Self.largeSystems.contains($0.system)) && !Self.stateChecked.contains($0.system) } ?? false
+    }
+    /// Frames between two state checks: 600 for the consoles checked by state every 600, else 300.
+    private var stateEvery: Int { game.map { Self.stateChecked.contains($0.system) } == true ? Self.stateCheckEvery : Self.checkEvery }
     private var isLarge: Bool { game.map { Self.largeSystems.contains($0.system) } ?? false }
     /// GameCube rooms carry each trigger's depth in bits 16 to 31 (online-cores.md section 3).
     private var triggersInButtons: Bool { game?.system == "gamecube" }
@@ -1227,7 +1236,7 @@ final class PCNetplaySession: @unchecked Sendable {
             defer { lock.unlock() }
             if !active { return true }
             if syncing { return stalled() }
-            if frame > 0 && frame % Self.checkEvery == 0 && activeMask != 1 && !checksMemory && localChecks[frame] == nil {
+            if frame > 0 && frame % stateEvery == 0 && activeMask != 1 && !checksMemory && localChecks[frame] == nil {
                 checkAt = frame
             }
         }

@@ -1002,6 +1002,9 @@ final class EmulatorSession {
             if let start = pcRoom?.matchStart {
                 overrides["kestrel_seed"] = "1"
                 if kind == .dolphin { overrides["dolphin_netplay_rtc"] = String(start.clock) }
+                // MAME's save folder is the match's: it reads the host's NVRAM from <folder>/mame/nvram/<set> and writes
+                // there, so the player's own isn't touched (a host gets the match's back when the game closes).
+                if kind == .mame { gameSaveDirectory = try CoreSaveDirectory(start.folder) }
             }
             LibretroHost.prepare(for: kind, overrides: overrides, netplay: match != nil || pcJoiner, exactOptions: pcJoiner)
             // Controller rumble: the core is offered the rumble interface only when it is on for this game.
@@ -2649,6 +2652,10 @@ extension EmulatorSession: NetplayHost {
         } else if let pcMatch, kind == .dolphin {
             setenv("KESTREL_NETPLAY_RTC", String(max(1, pcMatch.clock)), 1)
             setenv("KESTREL_NETPLAY_GCI_A", pcMatch.folder.path, 1)
+        } else if let pcMatch, kind == .mame {
+            // MAME reads the clock (Tools/patches/mame-0003): the machine's date and time, in universal time on every device.
+            setenv("KESTREL_NETPLAY_RTC", String(max(1, pcMatch.clock)), 1)
+            unsetenv("KESTREL_NETPLAY_GCI_A")
         } else {
             unsetenv("KESTREL_NETPLAY_RTC")
             unsetenv("KESTREL_NETPLAY_GCI_A")
@@ -2720,12 +2727,23 @@ extension EmulatorSession: PCNetplayHost {
     func pcNetplayLocalInput() -> NetInput { NetInput(input) }
 
     /// The saves a large console's match starts from: the core's save memory as "battery" when it has any, and on the
-    /// GameCube slot A's .gci files of this game (the ones the Game Center match sends too, NetplaySaves).
+    /// GameCube slot A's .gci files of this game (the ones the Game Center match sends too, NetplaySaves). An arcade game:
+    /// MAME's NVRAM files for the set as it last wrote them, by file name (its folder for a set is flat); MAME has no
+    /// battery.
     func pcNetplaySavePackage() -> [(name: String, data: Data)] {
         var files: [(name: String, data: Data)] = []
         if let battery = batteryData(), !battery.isEmpty { files.append(("battery", battery)) }
         if input.system == .gamecube, let file = pcGameFile {
             files += NetplaySaves.hostGameCubeSaves(file: file)
+        }
+        if input.system == .arcade, let file = pcGameFile {
+            let folder = URL(fileURLWithPath: gameSaveDirectory.map { String(cString: $0.path) } ?? String(cString: systemDirectory), isDirectory: true)
+                .appendingPathComponent(ArcadeSets.nvramPath(of: file), isDirectory: true)
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+            for name in names.sorted() where !name.hasPrefix(".") {
+                guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)) else { continue }
+                files.append((name, data))
+            }
         }
         return files
     }

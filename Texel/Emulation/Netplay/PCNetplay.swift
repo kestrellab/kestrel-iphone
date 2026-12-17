@@ -88,6 +88,9 @@ final class PCNetplay {
         // GameCube: the large way (PCNetplaySession, message 20): every device starts the game again from the host's
         // memory card saves and clock, as its states are too large to send. Wii stays out.
         .gamecube: .dolphin,
+        // Arcade (MAME): the large way too, every device starting cold from the host's NVRAM and clock; checked by its
+        // state every 600 frames, as MAME's memory for libretro isn't safe to read.
+        .arcade: .mame,
     ]
 
     /// Each room core's build (kestrel-android docs/online-cores.md, section 1), the same text on Android and Windows:
@@ -114,6 +117,8 @@ final class PCNetplay {
         .geolith: "geolith_libretro@b165a0df+k1:interp",
         // Dolphin's k1: the determinism patch (dolphin-0010), the interpreter's (0003, 0005) and 0006, the same in all three apps.
         .dolphin: "dolphin_libretro@0863ee37+k1:interp",
+        // MAME's k1: mame-0001 (alg laserdisc), 0002 (NVRAM flush) and 0003 (the room's clock), the same in all three apps.
+        .mame: "mame_libretro@cbcc8281+k1:interp",
     ]
 
     /// Options every player's game runs with in a room of this console, whatever each player chose: PlayStation on the
@@ -133,10 +138,14 @@ final class PCNetplay {
                     "dolphin_cheats_enabled": "disabled", "dolphin_gc_sp1": "255", "dolphin_skip_gc_bios": "enabled",
                     "dolphin_emulation_speed": "1.0", "dolphin_efb_access_enable": "disabled", "dolphin_bbox_enabled": "disabled",
                     "dolphin_per_queries_enable": "disabled", "dolphin_efb_to_texture": "enabled", "dolphin_xfb_to_texture_enable": "enabled"],
+        // Arcade (section 6, Android's ArcadeSets.mameOptions): no software lists, mouse or cheats, and MAME turning upright
+        // games itself, as LibretroHost's defaults for MAME.
+        .arcade: ["mame_rotation_mode": "internal", "mame_softlists_enable": "disabled", "mame_mouse_enable": "disabled",
+                  "mame_buttons_profiles": "disabled", "mame_cheats_enable": "disabled", "mame_boot_to_osd": "disabled"],
     ]
 
     /// Consoles first played online in welcome version 2: a host that names no build is an older app, with other cores.
-    private static let needsBuild: Set<GameSystem> = [.atari2600, .colecoVision, .intellivision, .atari5200, .msx, .ps1, .neoGeo, .segaCD, .gamecube]
+    private static let needsBuild: Set<GameSystem> = [.atari2600, .colecoVision, .intellivision, .atari5200, .msx, .ps1, .neoGeo, .segaCD, .gamecube, .arcade]
 
     static func supports(_ game: Game, file: URL?) -> Bool {
         // The game's own core choice doesn't matter: the room plays on the shared core for that session only, and the
@@ -180,6 +189,11 @@ final class PCNetplay {
             stage = .ended(Self.unsupportedReason(game, file: file))
             return
         }
+        // The room checks an arcade game by its state, so a set MAME can't save states for (no "v" in its list) can't host.
+        if game.system == .arcade, let set = ArcadeSets.set(for: file), !set.supportsSaveStates {
+            stage = .ended("MAME can't keep this game's place, so it can't be played online.".localized)
+            return
+        }
         isHost = true
         gameID = game.id
         title = game.displayTitle
@@ -190,12 +204,13 @@ final class PCNetplay {
         let key = game.id.uuidString
         let system = game.system.rawValue
         let gameTitle = game.title
+        let arcade = game.system == .arcade
         // The options this phone will run the game with (EmulatorSession), so a guest runs the same ones.
         let own = kind.optionDefaults(for: game.system, file: file)
             .merging(GamePreferences.read(game.id).launchOptions(for: game.system, kind: kind)) { _, chosen in chosen }
         Task.detached(priority: .userInitiated) {
             do {
-                let identity = try Self.identity(of: file, cacheKey: key)
+                let identity = try (arcade ? Self.arcadeIdentity(of: file) : Self.identity(of: file, cacheKey: key))
                 let info = PCNetplayGame(title: gameTitle, system: system, sha256: identity.sha256, contentKey: identity.contentKey,
                                          size: identity.size, core: kind.rawValue,
                                          options: Self.announcedOptions(GameSystem(rawValue: system), own: own))
@@ -295,10 +310,12 @@ final class PCNetplay {
         let ordered = all.filter { $0.sizeBytes == wanted.size } + all.filter { $0.sizeBytes != wanted.size }
         let candidates = ordered.map { (game: $0, file: library.fileURL(for: $0)) }
         let current = attempt
+        let arcade = system == .arcade
         Task.detached(priority: .userInitiated) {
             var found: (game: Game, file: URL)?
             for candidate in candidates {
-                guard let identity = try? Self.identity(of: candidate.file, cacheKey: candidate.game.id.uuidString) else { continue }
+                guard let identity = try? (arcade ? Self.arcadeIdentity(of: candidate.file)
+                                                  : Self.identity(of: candidate.file, cacheKey: candidate.game.id.uuidString)) else { continue }
                 if (identity.sha256 != nil && identity.sha256 == wanted.sha256) || (identity.contentKey != nil && identity.contentKey == wanted.contentKey) {
                     found = candidate
                     break
@@ -413,7 +430,8 @@ final class PCNetplay {
             try? FileManager.default.removeItem(at: old.folder)
             matchSaves = nil
         }
-        guard let folder = NetplaySaves.writeMatchFolder(files.filter { $0.name != "battery" }) else {
+        // An arcade game's saves are MAME's NVRAM files for its set, which it reads from <save folder>/mame/nvram/<set>.
+        guard let folder = NetplaySaves.writeMatchFolder(files.filter { $0.name != "battery" }, inside: arcadeNVRAMPath(gameID)) else {
             session.matchFailed()
             return
         }
@@ -427,6 +445,12 @@ final class PCNetplay {
             self.matchStart = nil
             session.matchFailed()
         }
+    }
+
+    /// Where MAME keeps this arcade game's NVRAM inside a save folder ("mame/nvram/<set>"); nil for any other game.
+    private func arcadeNVRAMPath(_ gameID: UUID) -> String? {
+        guard let library, let game = library.games.first(where: { $0.id == gameID }), game.system == .arcade else { return nil }
+        return ArcadeSets.nvramPath(of: library.fileURL(for: game))
     }
 
     /// The game of a match closed for good: a host keeps what the match saved on its card, a guest keeps nothing.
@@ -578,6 +602,17 @@ final class PCNetplay {
         }
         UserDefaults.standard.set(stamp + "=" + (identity.sha256 ?? "") + "|" + (identity.contentKey ?? ""), forKey: key)
         return identity
+    }
+
+    /// An arcade game (kestrel-android docs/online-cores.md, "arcade"): its set's key, "mame:<set>:<SHA-256>"
+    /// (ArcadeSets.onlineKey), and no SHA-256 of the file. Not cached: the key counts the parent, BIOS and device sets
+    /// found beside it, which can come and go.
+    static func arcadeIdentity(of file: URL) throws -> Identity {
+        // Library games are found as MAME finds them, by their set's name in System/mame/roms.
+        ArcadeSets.linkLibrary(gamesFolder: file.deletingLastPathComponent().deletingLastPathComponent())
+        guard let key = ArcadeSets.onlineKey(of: file) else { throw CocoaError(.fileReadCorruptFile) }
+        let values = try file.resourceValues(forKeys: [.fileSizeKey])
+        return Identity(sha256: nil, contentKey: key, size: Int64(values.fileSize ?? 0))
     }
 
     // MARK: System files (online-cores.md section 2)

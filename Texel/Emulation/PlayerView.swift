@@ -553,6 +553,9 @@ struct PlayerView: View {
         }
         // Over the paused game; closing it returns to the game menu.
         .gameManualReader(game: game, url: manualURL, isPresented: $showManual)
+        // The host's room lobby (PCNetplay): who has joined, and Start.
+        .sheet(isPresented: Binding(get: { inPCRoom && PCNetplay.shared.isHost && PCNetplay.shared.lobbyShown },
+                                    set: { PCNetplay.shared.lobbyShown = $0 })) { PCLobbyView() }
         .onAppear(perform: begin)
         .overlay {
             if translateGame && sourceLanguage != targetLanguage && !showMenu {

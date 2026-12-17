@@ -22,6 +22,8 @@ final class PCNetplay {
         case checking
         /// This device lacks the host's emulator build: waiting up to a minute for the host to change to one it has.
         case waitingForHost
+        /// In the host's lobby (kestrel-android docs/online-cores.md, section 7): seated, waiting for the host's Start.
+        case lobby
         /// The game is opening.
         case ready
         case playing
@@ -37,6 +39,11 @@ final class PCNetplay {
     /// The session's latest news, and when.
     private(set) var notice: (text: String, at: Date)?
     private(set) var status: PCNetplaySession.Status?
+    /// The host's lobby screen is up (over the game, PlayerView).
+    var lobbyShown = false
+    /// A joiner in the lobby: why it can't play yet, in words; nil once ready.
+    private(set) var lobbyProblem: String?
+    @ObservationIgnored private var lobbyShownOnce = false
     /// The game a joined room plays: its page opens it (RootView, GameDetailView), or the game on screen restarts into
     /// it (PlayerView).
     var gameToOpen: UUID?
@@ -307,6 +314,10 @@ final class PCNetplay {
     /// The host said which game it plays: find the same game here, on the same core, or say why not.
     private func joined(_ wanted: PCNetplayGame) {
         title = wanted.title
+        if session?.lobbyMode == true {
+            lobbyJoined(wanted)
+            return
+        }
         guard let system = GameSystem(rawValue: wanted.system), let kind = Self.crossPlayCores[system],
               kind.rawValue.caseInsensitiveCompare(wanted.core) == .orderedSame else {
             decline("their iPhone can't play this console or core with a PC yet",
@@ -356,6 +367,101 @@ final class PCNetplay {
                 self.checked(result, wanted: wanted, kind: kind)
             }
         }
+    }
+
+    // MARK: The lobby
+
+    /// A host with the lobby: take a seat at once, then say whether this device can play, instead of leaving.
+    private func lobbyJoined(_ wanted: PCNetplayGame) {
+        guard let session else { return }
+        stage = .lobby
+        session.enterLobby()
+        guard let system = GameSystem(rawValue: wanted.system), let kind = Self.crossPlayCores[system],
+              kind.rawValue.caseInsensitiveCompare(wanted.core) == .orderedSame, let own = Self.builds[kind] else {
+            session.setLobbyStatus("old", builds: [])
+            lobbyProblem = String(format: "%@ (%@) can't be played with this iPhone yet.".localized, wanted.title, wanted.core)
+            refreshStatus()
+            return
+        }
+        if let problem = Self.biosProblem(system, wanted: wanted) {
+            session.setLobbyStatus("bios", builds: [own], need: wanted.bios.first?.name)
+            lobbyProblem = problem
+            refreshStatus()
+            return
+        }
+        session.setLobbyStatus("checking", builds: [own])
+        lobbyProblem = nil
+        let current = attempt
+        findGame(wanted, system: system) { [weak self] found in
+            guard let self, current == self.attempt, self.stage == .lobby, let session = self.session else { return }
+            if let found {
+                self.hostOptions = wanted.options
+                self.gameID = found.game.id
+                self.title = found.game.displayTitle
+                self.lobbyProblem = nil
+                session.setLobbyStatus("ready", builds: [own])
+            } else {
+                // Another copy of the same game ("file"), or none at all ("missing").
+                let sameTitle = self.library?.games.contains {
+                    $0.system == system && !$0.isDemo && $0.title.caseInsensitiveCompare(wanted.title) == .orderedSame } ?? false
+                session.setLobbyStatus(sameTitle ? "file" : "missing", builds: [own])
+                self.lobbyProblem = sameTitle
+                    ? String(format: "Your copy of %@ isn't the same file as the host's.".localized, wanted.title)
+                    : String(format: "To join, add your own copy of %@ to your library.".localized, wanted.title)
+            }
+            self.refreshStatus()
+        }
+    }
+
+    /// The same game in this library: the same size first, then the rest, by the PC's keys. Main thread.
+    private func findGame(_ wanted: PCNetplayGame, system: GameSystem, then done: @escaping ((game: Game, file: URL)?) -> Void) {
+        guard let library else { return done(nil) }
+        let all = library.games.filter { $0.system == system && !$0.isDemo }
+        let ordered = all.filter { $0.sizeBytes == wanted.size } + all.filter { $0.sizeBytes != wanted.size }
+        let candidates = ordered.map { (game: $0, file: library.fileURL(for: $0)) }
+        let arcade = system == .arcade
+        Task.detached(priority: .userInitiated) {
+            var found: (game: Game, file: URL)?
+            for candidate in candidates {
+                guard let identity = try? (arcade ? Self.arcadeIdentity(of: candidate.file)
+                                                  : Self.identity(of: candidate.file, cacheKey: candidate.game.id.uuidString)) else { continue }
+                if (identity.sha256 != nil && identity.sha256 == wanted.sha256) || (identity.contentKey != nil && identity.contentKey == wanted.contentKey) {
+                    found = candidate
+                    break
+                }
+            }
+            let result = found
+            await MainActor.run { done(result) }
+        }
+    }
+
+    /// The host started with this device: its game opens and takes the host's state or match.
+    private func admitted() {
+        guard stage == .lobby else { return }
+        guard let gameID else {
+            leave()
+            stage = .ended("The host started, but this iPhone wasn't ready.".localized)
+            return
+        }
+        stage = .ready
+        gameToOpen = gameID
+    }
+
+    /// The host's Start (or Restart with everyone).
+    func startRoom() {
+        guard isHost, let session else { return }
+        if let why = session.startFromLobby() {
+            notice = (why, Date())
+        } else {
+            lobbyShown = false
+        }
+        refreshStatus()
+    }
+
+    /// The host takes a player out of the lobby.
+    func removeFromRoom(seat: Int) {
+        session?.removeFromLobby(slot: seat - 1)
+        refreshStatus()
     }
 
     private func checked(_ found: (game: Game, file: URL)?, wanted: PCNetplayGame, kind: LibretroCore.Kind) {
@@ -447,6 +553,11 @@ final class PCNetplay {
         restarting = false
         matchStart = nil
         stage = .playing
+        // The host's lobby comes up over its game once, when the room opens; it comes back when someone takes a seat.
+        if isHost, !lobbyShownOnce {
+            lobbyShownOnce = true
+            lobbyShown = true
+        }
     }
 
     /// A large console's match begins (PCNetplaySession, message 20): a folder of the match's own holds only the host's
@@ -528,6 +639,9 @@ final class PCNetplay {
         gameID = nil
         restarting = false
         matchStart = nil
+        lobbyShown = false
+        lobbyShownOnce = false
+        lobbyProblem = nil
     }
 
     func dismissEnded() {
@@ -558,6 +672,18 @@ final class PCNetplay {
         session.onMatchStart = { [weak self, weak session] generation, files, clock in
             guard let self, let session else { return }
             self.startMatch(session, generation: generation, files: files, clock: clock)
+        }
+        session.onLobbyChanged = { [weak self, weak session] newcomer in
+            guard let self, let session, self.session === session else { return }
+            self.refreshStatus()
+            // Someone took a seat: the host sees the lobby, unless a small console's game has begun (it takes them itself).
+            if newcomer, self.isHost, self.stage == .playing, !(self.status?.started ?? false) || (self.status?.large ?? false) {
+                self.lobbyShown = true
+            }
+        }
+        session.onAdmitted = { [weak self, weak session] in
+            guard let self, let session, self.session === session else { return }
+            self.admitted()
         }
         session.onEnded = { [weak self, weak session] why in
             guard let self, let session, self.session === session else { return }
@@ -788,9 +914,20 @@ struct PCNetplaySection: View {
                 Text(progressText)
             }
             Button("Cancel", role: .destructive) { pc.leave() }
+        case .lobby:
+            // A joiner in the host's lobby: who is there, and what this device still needs.
+            PCLobbyRows()
+            if let problem = pc.lobbyProblem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+            HStack(spacing: 10) {
+                ProgressView()
+                Text(String(format: "Waiting for %@ to start".localized, pc.status?.lobby.first?.name ?? "the host".localized))
+            }
+            Button("Leave the room", role: .destructive) { pc.leave() }
         case .hosting, .ready, .playing:
             if pc.isHost, let code = pc.code {
-                roomCode(code)
+                PCRoomCode(code: code)
             }
             statusRow
             Button(pc.isHost ? "Close the room".localized : "Leave the room".localized, role: .destructive) { pc.leave() }
@@ -810,23 +947,6 @@ struct PCNetplaySection: View {
                 Button("Join") { pc.join(code: joinCode) }
                     .disabled(joinCode.trimmingCharacters(in: .whitespaces).count != 6)
             }
-        }
-    }
-
-    private func roomCode(_ code: String) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Room code").font(.caption).foregroundStyle(.secondary)
-                Text(code).font(.title2.monospaced().weight(.semibold)).textSelection(.enabled)
-            }
-            Spacer()
-            Button {
-                UIPasteboard.general.string = code
-            } label: { Image(systemName: "doc.on.doc") }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Copy the room code")
-            ShareLink(item: code) { Image(systemName: "square.and.arrow.up") }
-                .buttonStyle(.borderless)
         }
     }
 
@@ -858,6 +978,136 @@ struct PCNetplaySection: View {
     }
 }
 
+// MARK: The lobby
+
+/// The room code, large, with Copy and Share.
+struct PCRoomCode: View {
+    let code: String
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Room code").font(.caption).foregroundStyle(.secondary)
+                Text(code).font(.title.monospaced().weight(.semibold)).textSelection(.enabled)
+            }
+            Spacer()
+            Button {
+                UIPasteboard.general.string = code
+            } label: { Image(systemName: "doc.on.doc") }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Copy the room code")
+            ShareLink(item: code) { Image(systemName: "square.and.arrow.up") }
+                .buttonStyle(.borderless)
+        }
+    }
+}
+
+/// Everyone in the room's lobby, one row each: seat, name, device and status. The host can take a player out.
+struct PCLobbyRows: View {
+    private var pc: PCNetplay { PCNetplay.shared }
+
+    var body: some View {
+        ForEach(pc.status?.lobby ?? [], id: \.seat) { player in
+            HStack(spacing: 12) {
+                Text("P\(player.seat)").font(.callout.monospacedDigit().weight(.semibold)).foregroundStyle(.secondary)
+                Image(systemName: Self.icon(player.device)).frame(width: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(player.name).lineLimit(1)
+                    Text(Self.statusText(player)).font(.caption).foregroundStyle(player.status == "ready" ? Color.green : Color.orange)
+                }
+                Spacer(minLength: 0)
+                if pc.isHost, player.seat > 1, !player.inGame {
+                    Button(role: .destructive) { pc.removeFromRoom(seat: player.seat) } label: { Image(systemName: "person.fill.xmark") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(String(format: "Remove %@".localized, player.name))
+                }
+            }
+        }
+    }
+
+    static func icon(_ device: String) -> String {
+        switch device {
+        case "iphone": "iphone"
+        case "android": "candybarphone"
+        case "pc": "desktopcomputer"
+        default: "person.crop.circle"
+        }
+    }
+
+    static func statusText(_ player: PCNetplaySession.LobbyPlayer) -> String {
+        if player.inGame && player.seat > 1 { return "Playing".localized }
+        switch player.status {
+        case "ready": return "Ready".localized
+        case "checking": return "Checking their game…".localized
+        case "missing": return "Doesn't have this game".localized
+        case "file": return "Has a different copy of this game".localized
+        case "bios": return "Needs a system file".localized
+        case "old": return "Needs to update Kestrel Lab".localized
+        default: return player.status
+        }
+    }
+}
+
+/// The host's lobby, over its game: who has joined, and Start once everyone is ready.
+struct PCLobbyView: View {
+    @Environment(\.dismiss) private var dismiss
+    private var pc: PCNetplay { PCNetplay.shared }
+
+    private var waiting: [PCNetplaySession.LobbyPlayer] { (pc.status?.lobby ?? []).filter { $0.seat > 1 && !$0.inGame } }
+    private var started: Bool { pc.status?.started ?? false }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    if let code = pc.code { PCRoomCode(code: code) }
+                } header: {
+                    Text(pc.title ?? "")
+                } footer: {
+                    Text("Friends join with this code from Kestrel Lab on a PC, Android or iPhone. Start when everyone is ready.")
+                }
+                Section("Players") {
+                    PCLobbyRows()
+                }
+                Section {
+                    if !started || (pc.status?.large ?? false) {
+                        Button {
+                            pc.startRoom()
+                        } label: {
+                            Label(started ? "Restart with everyone".localized : "Start".localized, systemImage: "play.fill")
+                                .font(.headline)
+                        }
+                        .disabled(waiting.isEmpty || waiting.contains { $0.status != "ready" })
+                    }
+                    if let notice = pc.notice {
+                        Text(notice.text).font(.caption).foregroundStyle(.secondary)
+                    }
+                } footer: {
+                    if started && (pc.status?.large ?? false) {
+                        Text("This console's match can't take anyone mid-game: restarting brings everyone waiting in, from the start.")
+                    } else if started {
+                        Text("The game has begun: anyone who joins now comes in as soon as they're ready.")
+                    }
+                }
+                Section {
+                    Button("Close the room", role: .destructive) {
+                        pc.leave()
+                        dismiss()
+                    }
+                }
+            }
+            .navigationTitle("Lobby")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .tint(Theme.v)
+    }
+}
+
 // MARK: The in-game badge
 
 /// Over the game while it is in a room with a PC: the room code until someone joins, then who is playing, the
@@ -876,6 +1126,9 @@ struct PCNetplayBadge: View {
                         if let trip = status.roundTrip { NetplayPing(seconds: trip / 1000) }
                     }
                     Menu {
+                        if pc.isHost {
+                            Button { pc.lobbyShown = true } label: { Label("Show the lobby", systemImage: "person.3") }
+                        }
                         Button(pc.isHost ? "Close the room".localized : "Leave the room".localized, role: .destructive, action: onLeave)
                     } label: {
                         Image(systemName: "ellipsis.circle")

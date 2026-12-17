@@ -240,7 +240,10 @@ final class PCNetplaySession: @unchecked Sendable {
     private static let kindProbe: UInt8 = 1, kindProbeAck: UInt8 = 2, kindInputs: UInt8 = 3, kindReliable: UInt8 = 4,
         kindAck: UInt8 = 5, kindPing: UInt8 = 6, kindPong: UInt8 = 7
     private static let msgHello: UInt8 = 10, msgBegin: UInt8 = 12, msgChunk: UInt8 = 13, msgReady: UInt8 = 14, msgGo: UInt8 = 15,
-        msgCheck: UInt8 = 16, msgResync: UInt8 = 17, msgLeave: UInt8 = 18, msgStart: UInt8 = 20, msgMemory: UInt8 = 21
+        msgCheck: UInt8 = 16, msgResync: UInt8 = 17, msgLeave: UInt8 = 18, msgStart: UInt8 = 20, msgMemory: UInt8 = 21,
+        msgLobby: UInt8 = 22, msgStatus: UInt8 = 23
+    /// The room lobby's version (kestrel-android docs/online-cores.md, section 7): everyone joins first, the host starts.
+    static let lobbyVersion = 3
     private static let chunkSize = 1000, checkEvery = 300
     /// Consoles checked by their memory (message 21) and never by their state (message 16): their states differ between
     /// devices while their games don't (kestrel-android docs/online-cores.md, "21 memory, exactly").
@@ -321,8 +324,22 @@ final class PCNetplaySession: @unchecked Sendable {
     private var isLarge: Bool { game.map { Self.largeSystems.contains($0.system) } ?? false }
     /// GameCube rooms carry each trigger's depth in bits 16 to 31 (online-cores.md section 3).
     private var triggersInButtons: Bool { game?.system == "gamecube" }
-    /// The host of a large console: a match has begun, and nobody else can join this room.
+    /// The host of a large console: a match has begun; anyone arriving now waits in the lobby for the next one.
     private var matchStarted = false
+    /// The lobby (section 7). The host: Start was pressed, and the build the room plays on. A joiner: its own status (the
+    /// whole 23 message, sent after hello and on every change), the host's last player list, and whether the host has let
+    /// it into the game (its first 12 begin or 20 start).
+    private var roomStarted = false
+    private var roomBuild: String?
+    private var ownStatus: [UInt8]?
+    private var ownStatusName = "checking"
+    private var lobbyPlayers: [LobbyPlayer] = []
+    private var lobbyEntered = false
+    private var admittedLocal = false
+    /// The lobby's player list changed; true when someone new took a seat. Main thread.
+    var onLobbyChanged: ((Bool) -> Void)?
+    /// A joiner in the lobby: the host started, and this device's game is wanted now. Main thread.
+    var onAdmitted: (() -> Void)?
     /// The host of a large console: its own game has started again for this generation's match.
     private var selfReady = false
     /// The joiner: the console clock of the start whose pieces are arriving (nil for a state's).
@@ -373,6 +390,11 @@ final class PCNetplaySession: @unchecked Sendable {
         var rtt: Double = -1
         var lastPing: Double = 0
         var hello = false, ready = false, inGame = false
+        /// The lobby (section 7): let into the game at Start (or later, on a small console); its 23 status.
+        var admitted = false
+        var lobbyStatus = "checking"
+        var builds: [String] = []
+        var device = ""
         /// The host: the frame this player last said its game differs at, and how often it may ask for ours.
         var differed = 0
         var patience = Patience()
@@ -525,6 +547,8 @@ final class PCNetplaySession: @unchecked Sendable {
 
     /// The joiner has the game open: sends its addresses to the host and starts connecting.
     func accept() {
+        // A lobby joiner connected already, and the host's 12 or 20 has set it going.
+        if lock.withLock({ lobbyEntered }) { return }
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             waitForAddresses()
             guard let host = lock.withLock({ hostLobbyID }) else { return }
@@ -540,12 +564,130 @@ final class PCNetplaySession: @unchecked Sendable {
         }
     }
 
+    // MARK: The room lobby (section 7)
+
+    /// Whether the host runs the lobby (its welcome said version 3). The host itself always does.
+    var lobbyMode: Bool { lock.withLock { isHost || welcomeVersion >= Self.lobbyVersion } }
+
+    /// A joiner whose host runs the lobby: connects at once, before its game is open, to take a seat and say its status.
+    func enterLobby() {
+        let first: Bool = lock.withLock {
+            defer { lobbyEntered = true }
+            return !lobbyEntered
+        }
+        guard first else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            waitForAddresses()
+            guard let host = lock.withLock({ closed ? nil : hostLobbyID }) else { return }
+            let candidates = candidateList()
+            Task { await self.lobby.signal(to: host, ["kind": "hello", "candidates": candidates, "v": Self.lobbyVersion]) }
+        }
+    }
+
+    /// A joiner's status (message 23): checking, ready, missing, file, bios or old; the builds it can run for the console,
+    /// its own default first; the system file it lacks. Sent after hello and whenever it changes.
+    func setLobbyStatus(_ status: String, builds: [String], need: String? = nil) {
+        lock.withLock {
+            var json: [String: Any] = ["status": status, "builds": builds, "device": "iphone"]
+            if let need { json["need"] = need }
+            guard let data = try? JSONSerialization.data(withJSONObject: json) else { return }
+            let message = [Self.msgStatus] + [UInt8](data)
+            ownStatus = message
+            ownStatusName = status
+            if helloSent, let host = peers[0] { host.outbox.append(message) }
+        }
+    }
+
+    /// The host's Start (or Restart with everyone, on a large console that has begun): everyone waiting who is ready
+    /// comes into the game. Nil once started; otherwise why not, in words.
+    func startFromLobby() -> String? {
+        lock.withLock {
+            guard isHost, !closed else { return nil }
+            let waiting = peers.compactMap { $0 }.filter { $0.hello && !$0.admitted }
+            if waiting.isEmpty { return "No one is waiting to play yet.".localized }
+            if let late = waiting.first(where: { $0.lobbyStatus != "ready" }) {
+                return String(format: "%@ isn't ready yet.".localized, late.name)
+            }
+            // This phone has one build per console: the room plays on it, and everyone must list it.
+            guard let own = game?.build else { return "This console can't be played from the lobby yet.".localized }
+            let lacking = waiting.filter { peer in !peer.builds.contains { $0.caseInsensitiveCompare(own) == .orderedSame } }
+            if !lacking.isEmpty {
+                return String(format: "%@ and you have no emulator in common for this console.".localized,
+                              lacking.map(\.name).joined(separator: ", "))
+            }
+            roomBuild = own
+            roomStarted = true
+            if isLarge { matchStarted = true }
+            for peer in waiting { peer.admitted = true }
+            roomLog("starting from the lobby on %@ with %@", own, waiting.map(\.name).joined(separator: ", "))
+            broadcastLobby()
+            notice(String(format: (isLarge ? "Starting the match with %@…" : "Sending the game to %@…").localized,
+                          waiting.map(\.name).joined(separator: ", ")))
+            resync()
+            lobbyChanged(false)
+            return nil
+        }
+    }
+
+    /// The host takes a player out of the lobby (message 18). Not someone already in the game.
+    func removeFromLobby(slot: Int) {
+        lock.withLock {
+            guard isHost, slot > 0, slot < Self.maxPlayers, let peer = peers[slot], !peer.inGame else { return }
+            roomLog("%@ was taken out of the lobby", peer.name)
+            goodbye(peer)
+            peers[slot] = nil
+            broadcastLobby()
+            lobbyChanged(false)
+        }
+    }
+
+    /// The host first, then everyone who said hello, by seat. Holding `lock`.
+    private func hostLobbyPlayers() -> [LobbyPlayer] {
+        [LobbyPlayer(seat: 1, name: name, device: "iphone", status: "ready", inGame: true)]
+            + peers.compactMap { $0 }.filter(\.hello).sorted { $0.slot < $1.slot }.map {
+                LobbyPlayer(seat: $0.slot + 1, name: $0.name, device: $0.device, status: $0.lobbyStatus, inGame: $0.inGame)
+            }
+    }
+
+    /// Message 22 to everyone seated. Holding `lock`.
+    private func broadcastLobby() {
+        guard isHost else { return }
+        let players: [[String: Any]] = hostLobbyPlayers().map {
+            ["seat": $0.seat, "name": $0.name, "device": $0.device, "status": $0.status]
+        }
+        let json: [String: Any] = ["players": players, "build": roomBuild.map { $0 as Any } ?? NSNull()]
+        guard let data = try? JSONSerialization.data(withJSONObject: json) else { return }
+        let message = [Self.msgLobby] + [UInt8](data)
+        for case let peer? in peers where peer.hello { peer.outbox.append(message) }
+    }
+
+    private func lobbyChanged(_ newcomer: Bool) {
+        DispatchQueue.main.async { [weak self] in self?.onLobbyChanged?(newcomer) }
+    }
+
     // MARK: What the player sees
+
+    /// One seat of the lobby's player list (message 22).
+    struct LobbyPlayer: Equatable {
+        var seat: Int
+        var name: String
+        var device: String
+        var status: String
+        /// The host's own view: this player is in the game now.
+        var inGame = false
+    }
 
     struct Status: Equatable {
         var code: String
         var isHost: Bool
         var localSlot: Int
+        /// The lobby: everyone seated, the room's build once started, and whether the host has pressed Start.
+        var lobby: [LobbyPlayer] = []
+        var roomBuild: String?
+        var started = false
+        var large = false
+        /// A joiner: its own status as it last told the host.
+        var ownStatus = "checking"
         /// The other players in the game now, by name.
         var others: [String]
         /// The worst round trip to another player, in milliseconds.
@@ -559,8 +701,14 @@ final class PCNetplaySession: @unchecked Sendable {
         lock.withLock {
             let inGame = peers.compactMap { $0 }.filter { isHost ? $0.inGame : $0.path != nil }
             let trips = inGame.map(\.rtt).filter { $0 >= 0 }
-            return Status(code: code, isHost: isHost, localSlot: localSlot, others: inGame.map(\.name), roundTrip: trips.max(),
-                          delay: delay, syncing: syncing, closed: closed)
+            var value = Status(code: code, isHost: isHost, localSlot: localSlot, others: inGame.map(\.name), roundTrip: trips.max(),
+                               delay: delay, syncing: syncing, closed: closed)
+            value.lobby = isHost ? hostLobbyPlayers() : lobbyPlayers
+            value.roomBuild = roomBuild
+            value.started = isHost ? roomStarted : admittedLocal
+            value.large = isLarge
+            value.ownStatus = ownStatusName
+            return value
         }
     }
 
@@ -611,17 +759,14 @@ final class PCNetplaySession: @unchecked Sendable {
     }
 
     private func welcome(lobbyID: String, name: String) {
-        var begun = false
+        // Everyone takes a seat in the lobby, even while a large console's match runs: they wait there for the next one.
         let slot: Int? = lock.withLock {
-            // A large console's match can't take anyone in: everyone started it together.
-            if matchStarted { begun = true; return nil }
             guard !closed, let free = (1..<Self.maxPlayers).first(where: { peers[$0] == nil }) else { return nil }
             peers[free] = Peer(slot: free, lobbyID: lobbyID, name: name)
             return free
         }
         guard let slot else {
-            let message: [String: Any] = begun ? ["kind": "full", "why": "The match has begun. Ask the host to start again to join."] : ["kind": "full"]
-            Task { await self.lobby.signal(to: lobbyID, message) }
+            Task { await self.lobby.signal(to: lobbyID, ["kind": "full"]) }
             return
         }
         notice(String(format: "%@ is joining…".localized, name))
@@ -630,7 +775,7 @@ final class PCNetplaySession: @unchecked Sendable {
         if !lock.withLock({ attachedOnce }), gameAttached.wait(timeout: .now() + 30) == .success { gameAttached.signal() }
         let welcome: [String: Any]? = lock.withLock {
             guard !closed, attachedOnce, let game, peers[slot]?.lobbyID == lobbyID else { return nil }
-            return ["kind": "welcome", "v": 2, "slot": slot, "token": NSNumber(value: token), "game": game.json,
+            return ["kind": "welcome", "v": Self.lobbyVersion, "slot": slot, "token": NSNumber(value: token), "game": game.json,
                     "candidates": candidateList(), "host": self.name]
         }
         guard let welcome else { return }
@@ -674,7 +819,15 @@ final class PCNetplaySession: @unchecked Sendable {
             let why = (data["why"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "That room is full".localized
             gameKnown.finish(.failure(PCNetplayError(why)))
         case "hello" where isHost:
-            if let peer = peers.compactMap({ $0 }).first(where: { $0.lobbyID == from }) {
+            if let peer = peers.compactMap({ $0 }).first(where: { $0.lobbyID == from }),
+               ((data["v"] as? NSNumber)?.intValue ?? 1) < Self.lobbyVersion {
+                // An app from before the lobby: it would expect the game at once (section 7).
+                roomLog("%@ has an app from before the lobby", peer.name)
+                peers[peer.slot] = nil
+                notice(String(format: "%@ needs to update Kestrel Lab to join.".localized, peer.name))
+                let refusal: [String: Any] = ["kind": "full", "why": "Update Kestrel Lab to join this room."]
+                Task { await self.lobby.signal(to: from, refusal) }
+            } else if let peer = peers.compactMap({ $0 }).first(where: { $0.lobbyID == from }) {
                 roomLog("%@ said hello", peer.name)
                 peer.candidates = Self.parseCandidates(data["candidates"])
                 peer.probingUntil = Self.now + 25
@@ -826,6 +979,12 @@ final class PCNetplaySession: @unchecked Sendable {
     private func sendHello(_ host: Peer) {
         helloSent = true
         host.outbox.append([Self.msgHello] + Array(name.utf8))
+        if lobbyEntered {
+            // The lobby: a seat, then this device's status.
+            if let ownStatus { host.outbox.append(ownStatus) }
+            notice(String(format: "Connected to %@. Waiting in the lobby…".localized, host.name))
+            return
+        }
         notice(String(format: (host.relay ? "Connected to %@ through the relay. Receiving the game…" : "Connected to %@. Receiving the game…").localized, host.name))
     }
 
@@ -834,17 +993,36 @@ final class PCNetplaySession: @unchecked Sendable {
         let body = Array(message.dropFirst())
         switch type {
         case Self.msgHello where isHost:
+            // Hello only takes a seat in the lobby (section 7): the host's Start lets everyone in together.
             peer.hello = true
             peer.name = String(decoding: body, as: UTF8.self)
             names[peer.slot] = peer.name
-            if isLarge {
-                // Everyone starts the match together, so the room closes to anyone else (online-cores.md section 4).
-                matchStarted = true
-                notice(String(format: "%@ joined. Starting the match…".localized, peer.name))
-            } else {
+            notice(String(format: "%@ is in the lobby".localized, peer.name))
+            broadcastLobby()
+            lobbyChanged(true)
+        case Self.msgStatus where isHost:
+            guard let json = (try? JSONSerialization.jsonObject(with: Data(body))) as? [String: Any] else { break }
+            peer.lobbyStatus = json["status"] as? String ?? "checking"
+            peer.builds = (json["builds"] as? [Any])?.compactMap { $0 as? String } ?? []
+            peer.device = json["device"] as? String ?? ""
+            // A small console that has begun takes a late joiner as soon as it is ready on the room's build.
+            if roomStarted, !isLarge, peer.hello, !peer.admitted, peer.lobbyStatus == "ready", let build = roomBuild,
+               peer.builds.contains(where: { $0.caseInsensitiveCompare(build) == .orderedSame }) {
+                peer.admitted = true
                 notice(String(format: "%@ joined. Sending the game…".localized, peer.name))
+                resync()
             }
-            resync()
+            broadcastLobby()
+            lobbyChanged(false)
+        case Self.msgLobby where !isHost:
+            guard let json = (try? JSONSerialization.jsonObject(with: Data(body))) as? [String: Any] else { break }
+            lobbyPlayers = ((json["players"] as? [Any]) ?? []).compactMap { item in
+                guard let entry = item as? [String: Any], let seat = (entry["seat"] as? NSNumber)?.intValue else { return nil }
+                return LobbyPlayer(seat: seat, name: entry["name"] as? String ?? "Player", device: entry["device"] as? String ?? "",
+                                   status: entry["status"] as? String ?? "checking")
+            }
+            roomBuild = json["build"] as? String
+            lobbyChanged(false)
         case Self.msgBegin where !isHost && body.count >= 12:
             generation = PCBytes.int32(body, 0)
             stateLength = Int(PCBytes.int32(body, 4))
@@ -855,6 +1033,7 @@ final class PCNetplaySession: @unchecked Sendable {
             pendingState = nil
             syncing = true
             active = true
+            admitIntoGame()
         case Self.msgStart where !isHost && body.count >= 20:
             // A large console's match (online-cores.md section 4): the host's saves follow as chunks, then this device
             // starts the game again from cold with them.
@@ -870,6 +1049,7 @@ final class PCNetplaySession: @unchecked Sendable {
             restartFor = nil
             syncing = true
             active = true
+            admitIntoGame()
             if chunkCount == 0 {
                 // An empty package: no saves to start from.
                 guard stateLength == 0 else {
@@ -941,11 +1121,20 @@ final class PCNetplaySession: @unchecked Sendable {
                 roomLog("%@'s game drifted; sending it again", peer.name)
                 resync()
             }
+        case Self.msgLeave where !isHost && lobbyEntered && !admittedLocal:
+            end("You're no longer in the host's room.".localized)
         case Self.msgLeave:
             drop(peer, String(format: "%@ left".localized, peer.name))
         default:
             break
         }
+    }
+
+    /// A lobby joiner's first 12 begin or 20 start: its game opens now. Holding `lock`.
+    private func admitIntoGame() {
+        guard lobbyEntered, !admittedLocal else { return }
+        admittedLocal = true
+        DispatchQueue.main.async { [weak self] in self?.onAdmitted?() }
     }
 
     private func others() -> [String] {
@@ -994,7 +1183,7 @@ final class PCNetplaySession: @unchecked Sendable {
         syncing = true
         wantState = true
         selfReady = false
-        for case let peer? in peers where peer.hello {
+        for case let peer? in peers where peer.hello && peer.admitted {
             peer.ready = false
             peer.inGame = true
         }
@@ -1041,6 +1230,7 @@ final class PCNetplaySession: @unchecked Sendable {
                 peers[peer.slot] = nil
             }
             matchStarted = false
+            roomStarted = false
             resetInputs(delay: 0, mask: 1)
             syncing = false
             notice("This game's saves are too large to start a match with".localized)
@@ -1572,6 +1762,10 @@ final class PCNetplaySession: @unchecked Sendable {
         }
         peers[peer.slot] = nil
         if !why.isEmpty { notice(why) }
+        if peer.hello {
+            broadcastLobby()
+            lobbyChanged(false)
+        }
         if peer.inGame && !closed {
             // The others go on from the host's game as it is now.
             activeMask &= ~(1 << peer.slot)

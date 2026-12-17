@@ -80,6 +80,9 @@ struct PCNetplayGame: Equatable {
 protocol PCNetplayHost: AnyObject {
     func pcNetplaySerialize() -> Data?
     func pcNetplayUnserialize(_ state: Data) -> Bool
+    /// Runs `body` with every player's buttons released, as the PC does around the host's state take and the joiner's
+    /// load: on some cores (mupen64plus-next) those run a hidden frame that reads the buttons.
+    func pcNetplayWithoutInput<T>(_ body: () -> T) -> T
     /// This phone's Player 1 controls: libretro joypad bits and the two sticks.
     func pcNetplayLocalInput() -> NetInput
     var pcNetplayFps: Double { get }
@@ -1193,10 +1196,10 @@ final class PCNetplaySession: @unchecked Sendable {
             // A large console: the host's saves and clock for everyone, and its own game starts again too.
             startMatch(host, taken: loading)
         } else if take {
-            let state = host.pcNetplaySerialize()
+            let state = host.pcNetplayWithoutInput { host.pcNetplaySerialize() }
             // The host loads the very state it sends: a core keeps a little out of its states (sound timing), so a game
             // that only sent its state would start from a slightly different one than its friends'.
-            if let state { _ = host.pcNetplayUnserialize(state) }
+            if let state { _ = host.pcNetplayWithoutInput { host.pcNetplayUnserialize(state) } }
             lock.lock()
             if let state {
                 sendState([UInt8](state))
@@ -1208,7 +1211,7 @@ final class PCNetplaySession: @unchecked Sendable {
             lock.unlock()
         }
         if let load {
-            let loaded = host.pcNetplayUnserialize(Data(load))
+            let loaded = host.pcNetplayWithoutInput { host.pcNetplayUnserialize(Data(load)) }
             lock.lock()
             defer { lock.unlock() }
             if !loaded {

@@ -1458,7 +1458,7 @@ struct PlayerView: View {
     private func tickAutoSave() {
         let interval = rewindInterval
         let limit = RewindTimelineView.autoLimit
-        guard game.system.supportsAutoSave, interval > 0, session.phase == .running, !showMenu, !showRewind, !session.joinedPCRoom else { return }
+        guard game.system.supportsAutoSave, interval > 0, session.phase == .running, !showMenu, !showRewind, !session.playsInPCRoom else { return }
         secondsSinceAutoSave += 1
         guard secondsSinceAutoSave >= interval else { return }
         secondsSinceAutoSave = 0

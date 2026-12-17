@@ -721,6 +721,10 @@ final class EmulatorSession {
     @ObservationIgnored private var pcGameFile: URL?
     /// Joined a PC's room: playing the host's game, whose automatic saves aren't kept here. Main thread.
     var joinedPCRoom: Bool { pcAttachment.map { !$0.isHost } ?? false }
+    /// The game plays in a room with a PC or Android right now (host or joiner). No save state is taken on one device
+    /// alone meanwhile: on some cores (mupen64plus-next) taking or loading one runs a hidden frame, which would leave
+    /// this game a frame ahead of the others.
+    var playsInPCRoom: Bool { pcNetplay != nil }
 
     /// A message for the player when run-ahead stepped back or stopped. The player shows it and clears it.
     private(set) var runAheadNotice: String?
@@ -2498,7 +2502,7 @@ final class EmulatorSession {
 
     @discardableResult
     func saveSlot(_ index: Int, kind: SaveSlot.Kind = .manual) -> SaveSlot? {
-        guard let state = saveState() else { return nil }
+        guard !playsInPCRoom, let state = saveState() else { return nil }
         let image = usesDirectPS2Metal ? (ps2StateThumbnail(state) ?? currentImage) : currentImage
         return SaveStateStore.write(state, thumbnail: image, gameID: gameID, kind: kind, index: index)
     }
@@ -2679,6 +2683,13 @@ extension EmulatorSession: PCNetplayHost {
     /// A PlayStation room's state carries the memory card, which PCSX ReARMed's states leave out: the core's state, the
     /// card as it is, then the card's length as a little-endian UInt32 (kestrel-android docs/online-cores.md, section 5).
     private var pcSendsCard: Bool { input.system == .ps1 }
+
+    func pcNetplayWithoutInput<T>(_ body: () -> T) -> T {
+        let held = pcInputs
+        pcInputs = [NetInput](repeating: NetInput(), count: PCNetplaySession.maxPlayers)
+        defer { pcInputs = held }
+        return body()
+    }
 
     func pcNetplaySerialize() -> Data? {
         guard var state = netplaySaveState() else { return nil }

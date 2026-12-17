@@ -464,10 +464,9 @@ final class LibretroCore {
     /// MAME only (Tools/patches/mame-nvram-flush.patch): writes the running game's NVRAM files that changed.
     let flushNVRAM: (@convention(c) () -> Bool)?
 
-    /// `library`: another build of the same core to load (an online room's, PCNetplay.roomLibraries); nil for the usual one.
-    init(kind: Kind, library: String? = nil) throws {
+    init(kind: Kind) throws {
         self.kind = kind
-        let name = library ?? kind.rawValue
+        let name = kind.rawValue
         let path = (Bundle.main.privateFrameworksPath ?? "") + "/\(name).framework/\(name)"
         guard let handle = dlopen(path, RTLD_NOW | RTLD_LOCAL) else { throw LibretroError.missingCore(name) }
         self.handle = handle

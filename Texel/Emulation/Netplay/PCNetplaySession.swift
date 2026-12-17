@@ -243,7 +243,7 @@ final class PCNetplaySession: @unchecked Sendable {
     /// devices while their games don't (kestrel-android docs/online-cores.md, "21 memory, exactly").
     // Neo Geo's state holds the clock chip, started from each device's time; ClownMDEmu's Sega CD state differs for a
     // while from a cold start (kestrel-android docs/online-cores.md): both are compared by memory.
-    private static let memoryChecked: Set<String> = ["ps1", "intellivision", "neoGeo", "segaCD", "saturn", "n64"]
+    private static let memoryChecked: Set<String> = ["ps1", "intellivision", "neoGeo", "segaCD"]
     /// Large consoles (online-cores.md section 4, "20 start, exactly"): no state is ever sent. When a friend arrives the
     /// host sends its saves (message 20), every device starts the game again from cold with only those and the host's
     /// clock, and the room is closed to newcomers. Checked by memory; a difference or a leaver ends the match.

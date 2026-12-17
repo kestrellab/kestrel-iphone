@@ -35,3 +35,39 @@ index 8468b6d9..5062756e 100644
  	utc_time.set(*gmtime(&t));
  }
  
+diff --git a/src/osd/libretro/libretro-internal/retro_init.cpp b/src/osd/libretro/libretro-internal/retro_init.cpp
+index 855bb7d4..7bdf3181 100755
+--- a/src/osd/libretro/libretro-internal/retro_init.cpp
++++ b/src/osd/libretro/libretro-internal/retro_init.cpp
+@@ -5,6 +5,7 @@
+ #include <string.h>
+ #include <fstream>
+ #include <string>
++#include <cstdlib>
+ 
+ #include "osdepend.h"
+ #include "emu.h"
+@@ -481,6 +482,13 @@ static void Set_Rotation_Option(int gameRot)
+    }
+ }
+ 
++// Kestrel Lab: true in an online match (KESTREL_NETPLAY_RTC > 0)
++static bool kestrel_netplay_room(void)
++{
++   const char *rtc = std::getenv("KESTREL_NETPLAY_RTC");
++   return rtc && std::strtoll(rtc, nullptr, 10) > 0;
++}
++
+ static void Set_Default_Option(void)
+ {
+    /* some hardcoded default options. */
+@@ -545,6 +553,9 @@ static void Set_Default_Option(void)
+    }
+ 
+    Add_Option("-update_in_pause");
++   // Kestrel Lab: in an online match every device runs MAME's interpreted CPU cores, so no board differs by recompiler
++   if (kestrel_netplay_room())
++      Add_Option("-nodrc");
+ }
+ 
+ static void Set_Path_Option(void)

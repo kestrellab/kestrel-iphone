@@ -636,6 +636,9 @@ final class PCNetplaySession: @unchecked Sendable {
         lock.withLock {
             guard isHost, slot > 0, slot < Self.maxPlayers, let peer = peers[slot], !peer.inGame else { return }
             roomLog("%@ was taken out of the lobby", peer.name)
+            // As the PC and Android: the lobby's "full" with why, then an 18 leave.
+            let id = peer.lobbyID
+            Task { await self.lobby.signal(to: id, ["kind": "full", "why": "The host removed you from the room."]) }
             goodbye(peer)
             peers[slot] = nil
             broadcastLobby()
@@ -1143,7 +1146,7 @@ final class PCNetplaySession: @unchecked Sendable {
                 resync()
             }
         case Self.msgLeave where !isHost && lobbyEntered && !admittedLocal:
-            end("You're no longer in the host's room.".localized)
+            end("The host removed you from the room.".localized)
         case Self.msgLeave:
             drop(peer, String(format: "%@ left".localized, peer.name))
         default:

@@ -1,0 +1,37 @@
+diff --git a/src/emu/machine.cpp b/src/emu/machine.cpp
+index 8468b6d9..5062756e 100644
+--- a/src/emu/machine.cpp
++++ b/src/emu/machine.cpp
+@@ -39,6 +39,7 @@
+ #include <rapidjson/writer.h>
+ #include <rapidjson/stringbuffer.h>
+ 
++#include <cstdlib>
+ #include <ctime>
+ 
+ #if defined(__EMSCRIPTEN__) && !defined(__LIBRETRO__)
+@@ -168,6 +169,13 @@ void running_machine::start()
+ 
+ 	// initialize the base time (needed for doing record/playback)
+ 	::time(&m_base_time);
++	// Kestrel Lab: an online match's clock, the same on every device of the room (docs/online-cores.md, "20 start")
++	if (const char *const kestrel_rtc = std::getenv("KESTREL_NETPLAY_RTC"))
++	{
++		const long long kestrel_seconds = std::strtoll(kestrel_rtc, nullptr, 10);
++		if (kestrel_seconds > 0)
++			m_base_time = time_t(kestrel_seconds);
++	}
+ 
+ 	// initialize the input system and input ports for the game
+ 	// this must be done before memory_init in order to allow specifying
+@@ -1360,7 +1368,9 @@ void system_time::set(time_t t)
+ {
+ 	// FIXME: this crashes if localtime or gmtime returns nullptr
+ 	time = t;
+-	local_time.set(*localtime(&t));
++	// Kestrel Lab: in an online match every device's machine keeps universal time, whatever its own time zone
++	const char *const kestrel_rtc = std::getenv("KESTREL_NETPLAY_RTC");
++	local_time.set(*((kestrel_rtc && std::strtoll(kestrel_rtc, nullptr, 10) > 0) ? gmtime(&t) : localtime(&t)));
+ 	utc_time.set(*gmtime(&t));
+ }
+ 

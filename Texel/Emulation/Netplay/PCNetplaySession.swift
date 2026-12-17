@@ -285,6 +285,8 @@ final class PCNetplaySession: @unchecked Sendable {
     private let gameAttached = DispatchSemaphore(value: 0)
     private var attachedOnce = false
     private var helloSent = false
+    /// The joiner: when its own lobby hello signal went out (+0.3 s); the 10 hello waits for it (as the PC does).
+    private var helloSignalAt: Double = 0
     private var fps = 60.0
     private let gameKnown = GameKnown()
     /// The host's welcome version (2 lets a joiner without its build wait for a second welcome).
@@ -390,6 +392,10 @@ final class PCNetplaySession: @unchecked Sendable {
         var rtt: Double = -1
         var lastPing: Double = 0
         var hello = false, ready = false, inGame = false
+        /// The host: this player's hello signal (with "v") has come. Until then its 10 hello and 23 are held, so a hello
+        /// that beat the signal over the direct path isn't taken for an app from before the lobby (as the PC does).
+        var signalled = false
+        var held: [[UInt8]] = []
         /// The lobby (section 7): let into the game at Start (or later, on a small console); its 23 status.
         var admitted = false
         /// An app from before the lobby (its hello signal had no "v" 3): played as before, its hello starts the game.
@@ -562,7 +568,10 @@ final class PCNetplaySession: @unchecked Sendable {
             }
             guard open else { return }
             let candidates = candidateList()
-            Task { await self.lobby.signal(to: host, ["kind": "hello", "candidates": candidates]) }
+            Task {
+                await self.lobby.signal(to: host, ["kind": "hello", "candidates": candidates])
+                self.lock.withLock { self.helloSignalAt = Self.now + 0.3 }
+            }
         }
     }
 
@@ -582,7 +591,10 @@ final class PCNetplaySession: @unchecked Sendable {
             waitForAddresses()
             guard let host = lock.withLock({ closed ? nil : hostLobbyID }) else { return }
             let candidates = candidateList()
-            Task { await self.lobby.signal(to: host, ["kind": "hello", "candidates": candidates, "v": Self.lobbyVersion]) }
+            Task {
+                await self.lobby.signal(to: host, ["kind": "hello", "candidates": candidates, "v": Self.lobbyVersion])
+                self.lock.withLock { self.helloSignalAt = Self.now + 0.3 }
+            }
         }
     }
 
@@ -833,7 +845,11 @@ final class PCNetplaySession: @unchecked Sendable {
             } else if let peer = peers.compactMap({ $0 }).first(where: { $0.lobbyID == from }) {
                 // An app from before the lobby plays as it did: its hello starts the game (or resyncs it) at once.
                 peer.legacy = legacy
+                peer.signalled = true
                 roomLog("%@ said hello%@", peer.name, legacy ? " (an app from before the lobby)" : "")
+                let held = peer.held
+                peer.held = []
+                for message in held { onReliable(peer, message) }
                 peer.candidates = Self.parseCandidates(data["candidates"])
                 peer.probingUntil = Self.now + 25
                 permit = peer.candidates
@@ -950,9 +966,9 @@ final class PCNetplaySession: @unchecked Sendable {
         switch kind {
         case Self.kindProbe:
             socket.send(to: from, viaRelay: relayed, makePacket(Self.kindProbeAck, extra: 0))
-            if !isHost && !helloSent { sendHello(peer) }
+            if !isHost && !helloSent && helloSignalReady { sendHello(peer) }
         case Self.kindProbeAck:
-            if !isHost && !helloSent { sendHello(peer) }
+            if !isHost && !helloSent && helloSignalReady { sendHello(peer) }
         case Self.kindPing where body.count >= 8:
             var pong = makePacket(Self.kindPong, extra: 8)
             pong.replaceSubrange(7..<15, with: body[0..<8])
@@ -981,6 +997,9 @@ final class PCNetplaySession: @unchecked Sendable {
         }
     }
 
+    /// Holding `lock`. The probes keep coming, so a hello put off here goes out with a later one.
+    private var helloSignalReady: Bool { helloSignalAt > 0 && Self.now >= helloSignalAt }
+
     private func sendHello(_ host: Peer) {
         helloSent = true
         host.outbox.append([Self.msgHello] + Array(name.utf8))
@@ -995,6 +1014,10 @@ final class PCNetplaySession: @unchecked Sendable {
 
     private func onReliable(_ peer: Peer, _ message: [UInt8]) {
         guard let type = message.first else { return }
+        if isHost && !peer.signalled && (type == Self.msgHello || type == Self.msgStatus) {
+            peer.held.append(message)
+            return
+        }
         let body = Array(message.dropFirst())
         switch type {
         case Self.msgHello where isHost && peer.legacy:

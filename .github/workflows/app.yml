@@ -170,8 +170,15 @@ jobs:
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGNING_ALLOWED=NO \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
-            archive 2>&1 | tee archive.log | grep -E "error:|warning: .*(sign|entitle)|ARCHIVE" | head -60
-          [ -d "$RUNNER_TEMP/App.xcarchive" ] || { tail -80 archive.log; echo "::error::archive failed"; exit 1; }
+            archive 2>&1 | tee archive.log | grep -E "error:|warning: .*(sign|entitle)|ARCHIVE" | head -60 || true
+          if [ ! -d "$RUNNER_TEMP/App.xcarchive" ]; then
+            tail -120 archive.log
+            # When the build system itself crashes, its crash report says where.
+            for r in $(ls -t ~/Library/Logs/DiagnosticReports/*XCBBuildService* ~/Library/Logs/DiagnosticReports/*SWBBuildService* 2>/dev/null | head -2); do
+              echo "== $r"; head -120 "$r"
+            done
+            echo "::error::archive failed"; exit 1
+          fi
           app=$(ls -d "$RUNNER_TEMP"/App.xcarchive/Products/Applications/*.app | head -1)
           du -sh "$app"
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" -c "Print :CFBundleDisplayName" -c "Print :CFBundleVersion" "$app/Info.plist"

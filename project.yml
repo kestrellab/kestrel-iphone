@@ -165,6 +165,10 @@ targets:
       - framework: Cores/mupen64plus_next_libretro.xcframework
         embed: true
         link: false
+      # The copy N64 online rooms load: no fast-math or fused multiply-adds, so its frames match the PC's and Android's.
+      - framework: Cores/mupen64plus_next_online_libretro.xcframework
+        embed: true
+        link: false
       # Dreamcast (Flycast, GPL-2.0-only): held back in Texel 1.0, included in Kestrel Lab.
       - framework: Cores/flycast_libretro.xcframework
         embed: true

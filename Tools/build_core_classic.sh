@@ -11,8 +11,11 @@ case "${1:-}" in
   pcsx_rearmed) repo=libretro/pcsx_rearmed; rev=7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e ;;
   melonds) repo=libretro/melonDS; rev=4081e8358e66f1ea11879560be6b813dfeaab75a ;;
   mupen64plus_next) repo=libretro/mupen64plus-libretro-nx; rev=15bada85906593376e8fd697f1b0b3af3a20f512 ;;
+  # The copy online rooms load (and nothing else): the same source and patches, built without fast-math or fused
+  # multiply-adds so its fractions come out as the PC's and Android's do. The usual copy keeps its speed.
+  mupen64plus_next_online) repo=libretro/mupen64plus-libretro-nx; rev=15bada85906593376e8fd697f1b0b3af3a20f512 ;;
   all) for core in mesens mesen clownmdemu pcsx_rearmed melonds mupen64plus_next; do "$0" "$core"; done; exit ;;
-  *) echo "Usage: $0 {mesen|mesens|clownmdemu|pcsx_rearmed|melonds|mupen64plus_next|all}" >&2; exit 2 ;;
+  *) echo "Usage: $0 {mesen|mesens|clownmdemu|pcsx_rearmed|melonds|mupen64plus_next|mupen64plus_next_online|all}" >&2; exit 2 ;;
 esac
 core=$1
 name=${core}_libretro
@@ -32,7 +35,7 @@ git -C "$src" checkout -q --detach "$rev"
 if [[ $core == clownmdemu ]]; then
   git -C "$src" submodule update -q --init --recursive --depth 1
 fi
-for patch in "$root"/Tools/patches/"$core"-*.patch; do
+for patch in "$root"/Tools/patches/"${core%_online}"-*.patch; do
   [[ -f "$patch" ]] || continue
   if ! git -C "$src" apply --reverse --check "$patch" 2>/dev/null; then
     git -C "$src" apply "$patch"
@@ -72,7 +75,19 @@ build_slice() {
       melonds)
         make -C "$slice/source" -j"$jobs" platform=ios-arm64 JIT_ARCH= HAVE_OPENGL=0 HAVE_OPENGLES3=0 "${args[@]}"
         file="$slice/source/melonds_libretro_ios.dylib" ;;
-      mupen64plus_next)
+      mupen64plus_next|mupen64plus_next_online)
+        if [[ $core == mupen64plus_next_online ]]; then
+          # Its makefile asks for -Ofast, -ffast-math and -funsafe-math-optimizations (iOS and NEON lines): take them out,
+          # and tell clang not to fuse. Room build label k2 (Texel/Emulation/Netplay/PCNetplay.swift).
+          sed -i '' -E 's/-Ofast/-O3/g; s/-ffast-math//g; s/-funsafe-math-optimizations//g' \
+            "$slice/source/Makefile" "$slice/source/Makefile.common"
+          if grep -nE -- '-Ofast|-ffast-math|-funsafe-math' "$slice/source/Makefile" "$slice/source/Makefile.common"; then
+            echo "fast-math flags left in mupen's makefiles" >&2; exit 1
+          fi
+          cc+=" -ffp-contract=off -fno-fast-math -fno-unsafe-math-optimizations"
+          cxx+=" -ffp-contract=off -fno-fast-math -fno-unsafe-math-optimizations"
+          args=("CC=$cc" "CXX=$cxx" "CC_AS=$cc" "IOSSDK=$sdkpath" "MINVERSION=")
+        fi
         make -C "$slice/source" -j"$jobs" platform=ios-arm64 WITH_DYNAREC= \
           HAVE_PARALLEL_RSP=0 HAVE_PARALLEL_RDP=0 HAVE_THR_AL=0 LLE=0 \
           'PLATCFLAGS=-DHAVE_POSIX_MEMALIGN -DIOS -DOS_IOS -DNO_ASM -Wno-error=implicit-function-declaration' "${args[@]}"
@@ -84,6 +99,7 @@ build_slice() {
   mkdir -p "$fw"
   cp "$file" "$fw/$name"
   install_name_tool -id "@rpath/$name.framework/$name" "$fw/$name"
+  echo "Fused multiply-add instructions left in $name ($sdk): $(xcrun otool -tv "$fw/$name" | grep -cE '[[:space:]](fn?m(add|sub)|fml[as])[[:space:]]' || true)"
   strip -x "$fw/$name"
   xcrun vtool -show-build "$fw/$name" | awk -v expected="$platform" '$1=="platform" && $2==expected {ok=1} END {exit !ok}'
   cp "$src/$license" "$fw/LICENSE"
@@ -111,6 +127,7 @@ for sdk in iphoneos iphonesimulator; do
   pid=$!
   wait "$pid" || { tail -15 "$work/$sdk.log" >&2; exit 1; }
 done
+grep -h "Fused multiply-add" "$work"/iphoneos.log "$work"/iphonesimulator.log || true
 out="$name.xcframework"
 rm -rf "$work/$out" 2>/dev/null
 xcodebuild -create-xcframework -framework "$work/iphoneos/$name.framework" \

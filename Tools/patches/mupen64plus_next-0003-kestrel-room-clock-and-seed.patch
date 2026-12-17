@@ -1,0 +1,116 @@
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index 889cac3..7c76bbe 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -912,11 +912,32 @@ void update_controllers()
+     }
+ }
+ 
++/* Kestrel Lab: an online room's clock (core option kestrel_rtc, seconds since 1970, 0: none) and seed (kestrel_seed,
++ * 0: none), the same on every device; and the frames run since the game started, which moves the room's clock. */
++long long kestrel_rtc = 0;
++unsigned long long kestrel_seed = 0;
++unsigned long long kestrel_frames = 0;
++
+ static void update_variables(bool startup)
+ {
+     struct retro_variable var;
+     static const char *screen_size_key = CORE_NAME "-43screensize";
+ 
++    if (startup)
++    {
++       var.key = "kestrel_rtc";
++       var.value = NULL;
++       kestrel_rtc = 0;
++       if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++          kestrel_rtc = strtoll(var.value, NULL, 10);
++       var.key = "kestrel_seed";
++       var.value = NULL;
++       kestrel_seed = 0;
++       if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++          kestrel_seed = strtoull(var.value, NULL, 10);
++       kestrel_frames = 0;
++    }
++
+     if (startup)
+     {
+        bool save_state_in_background = true;
+@@ -2047,6 +2068,7 @@ void retro_run (void)
+      * Return to the coroutine of the thread that actually calls retro_run. */
+     retro_thread = co_active();
+     libretro_swap_buffer = false;
++    kestrel_frames++; /* Kestrel Lab: moves an online room's clock */
+     static bool updated = false;
+ 
+     if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
+diff --git a/mupen64plus-core/src/backends/clock_ctime_plus_delta.c b/mupen64plus-core/src/backends/clock_ctime_plus_delta.c
+index f4b1492..79eb891 100644
+--- a/mupen64plus-core/src/backends/clock_ctime_plus_delta.c
++++ b/mupen64plus-core/src/backends/clock_ctime_plus_delta.c
+@@ -23,6 +23,10 @@
+ 
+ #include <time.h>
+ 
++/* Kestrel Lab (libretro/libretro.c): in an online room the clock is the room's, moved by the frames run (60 a
++ * second), so every device reads the same time on the same frame. */
++extern long long kestrel_rtc;
++extern unsigned long long kestrel_frames;
+ 
+ time_t ctime_plus_delta_get_time(void* clock)
+ {
+@@ -30,6 +34,8 @@ time_t ctime_plus_delta_get_time(void* clock)
+         ? 0
+         : *(time_t*)clock;
+ 
++    if (kestrel_rtc > 0)
++        return user_delta + (time_t)(kestrel_rtc + (long long)(kestrel_frames / 60));
+     return user_delta + time(NULL);
+ }
+ 
+diff --git a/mupen64plus-core/src/device/cart/af_rtc.c b/mupen64plus-core/src/device/cart/af_rtc.c
+index de4711c..b4c3a56 100644
+--- a/mupen64plus-core/src/device/cart/af_rtc.c
++++ b/mupen64plus-core/src/device/cart/af_rtc.c
+@@ -33,9 +33,12 @@ static uint8_t byte2bcd(int n)
+     return (uint8_t)(((n / 10) << 4) | (n % 10));
+ }
+ 
++/* Kestrel Lab: an online room keeps universal time, whatever each device's time zone (libretro/libretro.c) */
++extern long long kestrel_rtc;
++
+ static void time2data(uint8_t* data, time_t now)
+ {
+-    const struct tm* tm = localtime(&now);
++    const struct tm* tm = kestrel_rtc > 0 ? gmtime(&now) : localtime(&now);
+ 
+     data[0] = byte2bcd(tm->tm_sec);
+     data[1] = byte2bcd(tm->tm_min);
+diff --git a/mupen64plus-core/src/device/dd/dd_controller.c b/mupen64plus-core/src/device/dd/dd_controller.c
+index 33fafe5..d620350 100644
+--- a/mupen64plus-core/src/device/dd/dd_controller.c
++++ b/mupen64plus-core/src/device/dd/dd_controller.c
+@@ -472,7 +472,8 @@ void write_dd_regs(void* opaque, uint32_t address, uint32_t value, uint32_t mask
+ 
+     case DD_ASIC_CMD_STATUS:
+         update_rtc(&dd->rtc);
+-        const struct tm* tm = localtime(&dd->rtc.now);
++        extern long long kestrel_rtc; /* Kestrel Lab: an online room keeps universal time (libretro/libretro.c) */
++        const struct tm* tm = kestrel_rtc > 0 ? gmtime(&dd->rtc.now) : localtime(&dd->rtc.now);
+ 
+         /* base cycle count */
+         cycles = 2000;
+diff --git a/mupen64plus-core/src/main/main.c b/mupen64plus-core/src/main/main.c
+index 620f4ce..3e8dc68 100644
+--- a/mupen64plus-core/src/main/main.c
++++ b/mupen64plus-core/src/main/main.c
+@@ -1411,7 +1411,9 @@ m64p_error main_run(void)
+     }
+ 
+     /* Seed MPK ID gen using current time */
+-    uint64_t mpk_seed = !netplay_is_init() ? (uint64_t)time(NULL) : 0;
++    /* Kestrel Lab: an online room's seed (core option kestrel_seed, libretro/libretro.c), the same on every device */
++    extern unsigned long long kestrel_seed;
++    uint64_t mpk_seed = kestrel_seed != 0 ? (uint64_t)kestrel_seed : !netplay_is_init() ? (uint64_t)time(NULL) : 0;
+     l_mpk_idgen = xoshiro256pp_seed(mpk_seed);
+ 
+     no_compiled_jump = 0; //ConfigGetParamBool(g_CoreConfig, "NoCompiledJump");

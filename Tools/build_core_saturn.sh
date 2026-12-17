@@ -44,7 +44,10 @@ build_slice() {
   local -a args=("CC=$cc" "CXX=$cxx" "IOSSDK=$sdkpath" "MINVERSION=" "IPHONEMINVER=")
   case "$core" in
     beetle_saturn)
-      make -C "$slice/source" -j"$jobs" platform=ios-arm64 HAVE_OPENGL=0 HAVE_CDROM=0 "${args[@]}"
+      # Online rooms: no fused multiply-adds (clang fuses on arm64 unless told not to; the PC's build doesn't), so the
+      # same frames come out on every device. Room build label k2 (Texel/Emulation/Netplay/PCNetplay.swift).
+      make -C "$slice/source" -j"$jobs" platform=ios-arm64 HAVE_OPENGL=0 HAVE_CDROM=0 "${args[@]}" \
+        "CC=$cc -ffp-contract=off" "CXX=$cxx -ffp-contract=off"
       file="$slice/source/mednafen_saturn_libretro_ios.dylib"
       license=COPYING ;;
     yabause)
@@ -59,6 +62,7 @@ build_slice() {
   mkdir -p "$fw"
   cp "$file" "$fw/$name"
   install_name_tool -id "@rpath/$name.framework/$name" "$fw/$name"
+  echo "Fused multiply-add instructions left in $name ($sdk): $(xcrun otool -tv "$fw/$name" | grep -cE '[[:space:]](fn?m(add|sub)|fml[as])[[:space:]]' || true)" >&2
   strip -x "$fw/$name"
   xcrun vtool -show-build "$fw/$name" | awk -v expected="$platform" '$1=="platform" && $2==expected {ok=1} END {exit !ok}'
   cp "$src/$license" "$fw/LICENSE"
@@ -85,6 +89,7 @@ for sdk in iphoneos iphonesimulator; do
   pid=$!
   wait "$pid" || { tail -40 "$work/$sdk.log" >&2; exit 1; }
 done
+grep -h "Fused multiply-add" "$work"/iphoneos.log "$work"/iphonesimulator.log || true
 out="$name.xcframework"
 rm -rf "$work/$out" 2>/dev/null
 xcodebuild -create-xcframework -framework "$work/iphoneos/$name.framework" \

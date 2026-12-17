@@ -1,0 +1,76 @@
+Kestrel Lab online rooms: the core option kestrel_rtc (seconds since 1970, 0 for none) sets the Saturn's clock, read in
+universal time, the same on every device. The PC's mednafen_saturn-0001 and Android's, byte for byte.
+
+diff --git a/libretro.c b/libretro.c
+index cf9f33c..511b4af 100644
+--- a/libretro.c
++++ b/libretro.c
+@@ -561,6 +561,13 @@ static void check_variables(bool startup)
+          setting_smpc_autortc = 0;
+    }
+ 
++   /* Kestrel: an online room's clock, seconds since 1970 (0: none), the same on every device. */
++   var.key = "kestrel_rtc";
++   var.value = NULL;
++   kestrel_rtc = 0;
++   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++      kestrel_rtc = strtoll(var.value, NULL, 10);
++
+    var.key = "beetle_saturn_autortc_lang";
+    var.value = NULL;
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+diff --git a/libretro_settings.c b/libretro_settings.c
+index 8c52342..ce5b5cf 100644
+--- a/libretro_settings.c
++++ b/libretro_settings.c
+@@ -3,6 +3,7 @@
+ int setting_region = 0;
+ int setting_cart = 1; /*CART_BACKUP_MEM*/
+ bool setting_smpc_autortc = true;
++long long kestrel_rtc = 0; /* Kestrel: an online room's clock */
+ int setting_smpc_autortc_lang = 0;
+ int setting_initial_scanline = 0;
+ int setting_initial_scanline_pal = 0;
+diff --git a/libretro_settings.h b/libretro_settings.h
+index 828089d..e0f1266 100644
+--- a/libretro_settings.h
++++ b/libretro_settings.h
+@@ -21,6 +21,7 @@ enum
+ extern int setting_region;
+ extern int setting_cart;
+ extern bool setting_smpc_autortc;
++extern long long kestrel_rtc;
+ extern int setting_smpc_autortc_lang;
+ extern int setting_initial_scanline;
+ extern int setting_initial_scanline_pal;
+diff --git a/mednafen/ss/ss.c b/mednafen/ss/ss.c
+index 5ac078f..f5a740c 100644
+--- a/mednafen/ss/ss.c
++++ b/mednafen/ss/ss.c
+@@ -2442,11 +2442,25 @@ bool MDFN_COLD InitCommon(const unsigned cpucache_emumode, const unsigned horrib
+    CART_GetClearNVDirty();
+    CartNV_Dirty = false;
+ 
+-   if(MDFN_GetSettingB("ss.smpc.autortc"))
++   if(MDFN_GetSettingB("ss.smpc.autortc") || kestrel_rtc > 0)
+    {
+       time_t ut;
+       struct tm* ht;
+ 
++      /* Kestrel: an online room's clock, read the same in every time zone. */
++      if(kestrel_rtc > 0)
++      {
++         ut = (time_t)kestrel_rtc;
++         if((ht = gmtime(&ut)) == NULL)
++         {
++            Cleanup();
++            return false;
++         }
++         SMPC_SetRTC(ht, MDFN_GetSettingUI("ss.smpc.autortc.lang"));
++         SS_Reset(true);
++         return true;
++      }
++
+       if((ut = time(NULL)) == (time_t)-1)
+       {
+          log_cb(RETRO_LOG_ERROR, "AutoRTC error #1\n");

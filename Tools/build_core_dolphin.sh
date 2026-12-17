@@ -41,11 +41,21 @@ build_slice() { # <name> <sdk>
     -DCMAKE_SYSTEM_PROCESSOR=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_IOS" \
     `# pipe2 exists in the iOS 27 SDK only; with a lower deployment target curl must not use it.` \
     -DIOS=ON -DLIBRETRO=ON -DENABLE_VULKAN=ON -DUSE_MGBA=ON \
+    `# Online rooms: no fused multiply-adds (clang fuses on arm64 unless told not to, MSVC on the PC doesn't), so the` \
+    `# interpreter's fractions come out the same on every device. Room build label k2 (Texel/Emulation/Netplay).` \
+    -DCMAKE_C_FLAGS=-ffp-contract=off -DCMAKE_CXX_FLAGS=-ffp-contract=off \
     -DHAVE_PIPE2=0 > "$WORK/$NAME.configure.log" 2>&1
+  # Every compile line of the core must carry the flag.
+  if grep -rL --include=flags.make -- -ffp-contract=off "$WORK/$NAME/Source" | grep -q .; then
+    echo "Some of Dolphin's sources would be built without -ffp-contract=off:" >&2
+    grep -rL --include=flags.make -- -ffp-contract=off "$WORK/$NAME/Source" | head >&2
+    exit 1
+  fi
   cmake --build "$WORK/$NAME" --target dolphin_libretro -j "$JOBS" > "$WORK/$NAME.build.log" 2>&1
   FW="$WORK/$NAME/dolphin_libretro.framework"
   rm -rf "$FW" && mkdir -p "$FW"
   cp "$WORK/$NAME/dolphin_libretro.dylib" "$FW/dolphin_libretro"
+  echo "Fused multiply-add instructions left in $NAME: $(xcrun otool -tv "$WORK/$NAME/dolphin_libretro.dylib" | grep -cE '[[:space:]](fn?m(add|sub)|fml[as])[[:space:]]' || true)"
   strip -x "$FW/dolphin_libretro"
   install_name_tool -id "@rpath/dolphin_libretro.framework/dolphin_libretro" "$FW/dolphin_libretro"
   cat > "$FW/Info.plist" <<PLIST

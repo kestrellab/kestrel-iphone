@@ -1,0 +1,33 @@
+Kestrel Lab: a save state holds no leftover memory from disabled timers.
+
+MAME saves every non-temporary timer, m_index included, but presave numbered only the running ones: a
+disabled timer (expiring never) kept m_index uninitialised, so two identical machines wrote different
+bytes (Space Invaders: 114 bytes, PC-to-PC rooms stopped at the first check). presave now numbers the
+disabled timers too, after the running ones, and a new timer starts at 0. Loading is unchanged: a disabled
+timer goes back on the inactive list whatever its index. Touches only the mame core.
+
+diff --git a/src/emu/schedule.cpp b/src/emu/schedule.cpp
+index a475fd9..b4e7f79 100644
+--- a/src/emu/schedule.cpp
++++ b/src/emu/schedule.cpp
+@@ -53,7 +53,8 @@ inline emu_timer::emu_timer() noexcept :
+ 	m_temporary(false),
+ 	m_period(attotime::zero),
+ 	m_start(attotime::zero),
+-	m_expire(attotime::never)
++	m_expire(attotime::never),
++	m_index(0)
+ {
+ }
+ 
+@@ -676,6 +677,10 @@ void device_scheduler::presave()
+ 	u32 index = 0;
+ 	for (emu_timer *timer = m_timer_list; timer; timer = timer->m_next)
+ 		timer->m_index = index++;
++	// Kestrel Lab: disabled timers are saved too; give them an index as well, so a save state holds no
++	// leftover memory (online rooms compare states byte for byte)
++	for (emu_timer *timer = m_inactive_timers; timer; timer = timer->m_next)
++		timer->m_index = index++;
+ #if VERBOSE
+ 	dump_timers();
+ #endif

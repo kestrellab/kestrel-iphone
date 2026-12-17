@@ -127,8 +127,9 @@ final class PCNetplay {
         // Dolphin's k2: the determinism patch (dolphin-0010, with the room's NTSC-U fallback region), the interpreter's
         // (0003, 0005) and 0006, the same in all three apps, built with nothing fused (-ffp-contract=off).
         .dolphin: "dolphin_libretro@0863ee37+k2:interp",
-        // MAME's k1: mame-0001 (alg laserdisc), 0002 (NVRAM flush) and 0003 (the room's clock), the same in all three apps.
-        .mame: "mame_libretro@cbcc8281+k2:interp",
+        // MAME's k3: alg laserdisc, NVRAM flush, the room's clock (0003) and 0004 (disabled timers numbered before a save,
+        // so states match byte for byte), the same in all three apps.
+        .mame: "mame_libretro@cbcc8281+k3:interp",
         // Nintendo 64: the room copy, with mupen64plus_next-0003 (room clock and seed), no fast-math and nothing fused.
         .mupen: "mupen64plus_next_libretro@15bada85+k2:interp",
         // Saturn: beetle_saturn-0001 (the room's clock, kestrel_rtc), nothing fused.

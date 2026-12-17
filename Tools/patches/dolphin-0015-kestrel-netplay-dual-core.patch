@@ -1,0 +1,27 @@
+Kestrel Lab netplay (GameCube): a match wants determinism, so Dolphin keeps its GPU thread in step
+and a room can use dual core.
+
+diff --git a/Source/Core/Core/Core.cpp b/Source/Core/Core/Core.cpp
+index 4f70022..b15e473 100644
+--- a/Source/Core/Core/Core.cpp
++++ b/Source/Core/Core/Core.cpp
+@@ -4,6 +4,7 @@
+ #include "Core/Core.h"
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <atomic>
+ #include <functional>
+ #include <future>
+@@ -1066,7 +1067,10 @@ void UpdateWantDeterminism(Core::System& system, bool initial)
+   // For now, this value is not itself configurable.  Instead, individual
+   // settings that depend on it, such as GPU determinism mode. should have
+   // override options for testing,
+-  bool new_want_determinism = system.GetMovie().IsMovieActive() || NetPlay::IsNetPlayRunning();
++  // Kestrel Lab netplay: a match (KESTREL_NETPLAY_RTC set) is played deterministically, so that two
++  // threads (dual core, with the GPU thread kept in step) give every device the same result.
++  bool new_want_determinism = system.GetMovie().IsMovieActive() || NetPlay::IsNetPlayRunning() ||
++                              std::getenv("KESTREL_NETPLAY_RTC") != nullptr;
+   if (new_want_determinism != s_wants_determinism || initial)
+   {
+     NOTICE_LOG_FMT(COMMON, "Want determinism <- {}", new_want_determinism ? "true" : "false");

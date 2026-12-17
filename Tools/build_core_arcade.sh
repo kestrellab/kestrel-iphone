@@ -52,8 +52,10 @@ triple=arm64-apple-ios18.0
 log="$work/iphoneos.log"
 echo "Building MAME ($triple), drivers: $sources"
 # Command-line values win over Makefile.libretro's own: the target triple carries the OS and minimum version.
+# -ffp-contract=off: clang fuses multiply-adds by default on arm64 and the PC's compiler doesn't, so online rooms
+# (build text k2) on iPhone, Android and PC compute the same floating-point results.
 if ! make -C "$src" -f Makefile.libretro -j"$jobs" platform=ios-arm64 SUBTARGET=arcade "SOURCES=$sources" \
-    "ARCHOPTS=-target $triple -isysroot $sdk -arch arm64" "LIBRETRO_APPLE_ISYSROOT=$sdk" \
+    "ARCHOPTS=-target $triple -isysroot $sdk -arch arm64 -ffp-contract=off" "LIBRETRO_APPLE_ISYSROOT=$sdk" \
     PYTHON_EXECUTABLE=python3 > "$log" 2>&1; then
   grep -n -B2 -A8 'error:' "$log" | head -150 >&2 || true
   tail -60 "$log" >&2

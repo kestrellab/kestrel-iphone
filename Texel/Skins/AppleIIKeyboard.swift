@@ -19,7 +19,7 @@ struct AppleIIPlayArea<Picture: View>: View {
     /// How thick the monitor's parts are.
     var frame: AppleIITube {
         if !landscape { return AppleIITube(roof: 12, rim: 9, chin: 25, wall: 10, margin: size.width > 600 ? 14 : 7, strip: 0) }
-        return size.height > 600 ? AppleIITube(roof: 10, rim: 10, chin: 10, wall: 11, margin: 12, strip: 46)
+        return size.height > 600 ? AppleIITube(roof: 10, rim: 10, chin: 10, wall: 11, margin: size.height > 900 ? 17 : 12, strip: 46)
             : AppleIITube(roof: 5, rim: 5, chin: 5, wall: 6, margin: 5, strip: 34)
     }
     private var deck: CGFloat { min(340, max(176, size.height * 0.49)) } // Sideways.

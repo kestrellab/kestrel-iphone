@@ -57,10 +57,10 @@ enum AppleIIColor {
     static let caseMid = Color(hex: 0xDAD0B5)
     static let caseLow = Color(hex: 0xC2B696)
     static let edge = Color(hex: 0x8F8468)
-    static let well = Color(hex: 0x2A221B)
+    static let well = Color(hex: 0x15100C)
     static let keyTop = Color(hex: 0x66503F)
     static let keyFace = Color(hex: 0x523F31)
-    static let keySide = Color(hex: 0x32261D)
+    static let keySide = Color(hex: 0x3B2C21)
     static let legend = Color(hex: 0xF1E8D2)
     static let lamp = Color(hex: 0x7CFF8A)
     static let stripes: [Color] = [0x61BB46, 0xFDB827, 0xF5821F, 0xE03A3E, 0x963D97, 0x009DDC].map { Color(hex: $0) }
@@ -109,7 +109,7 @@ struct AppleIICase: View {
     var slim = false
 
     var body: some View {
-        let lid: CGFloat = slim ? 26 : min(110, max(40, height * 0.22))
+        let lid: CGFloat = slim ? 28 : min(110, max(40, height * 0.22))
         let front: CGFloat = slim ? 6 : 14
         let deck = min(width - 12, 980)
         let keyHeight = min(58, max(24, (height - lid - front - 16 - AppleIIKeyboard.gap * 4) / 5))
@@ -147,12 +147,12 @@ struct AppleIICase: View {
     private var badge: some View {
         HStack(spacing: 6) {
             VStack(spacing: 0) { ForEach(AppleIIColor.stripes.indices, id: \.self) { AppleIIColor.stripes[$0] } }
-                .frame(width: 15, height: 15)
+                .frame(width: slim ? 12 : 15, height: slim ? 12 : 15)
                 .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-            Text(verbatim: "kestrel ][").font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(AppleIIColor.legend)
+            Text(verbatim: "kestrel ][").font(.system(size: slim ? 11 : 13, weight: .bold, design: .rounded)).foregroundStyle(AppleIIColor.legend)
                 .lineLimit(1).fixedSize()
         }
-        .padding(.horizontal, 8).frame(height: 22)
+        .padding(.horizontal, 8).frame(height: slim ? 18 : 22)
         .background(Color(hex: 0x4A4339), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
         .accessibilityHidden(true)
     }

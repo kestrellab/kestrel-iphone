@@ -217,6 +217,18 @@ final class LibraryStore {
         NotificationCenter.default.post(name: .texelLibraryContentsChanged, object: self)
     }
 
+    /// More disks of a game arrived (FloppyDiskSet.join): it now opens through the playlist of all of them.
+    func setDisks(of id: Game.ID, fileName: String, sizeBytes: Int64) {
+        guard let game = games.first(where: { $0.id == id }) else { return }
+        update(game) { entry in
+            entry.fileName = fileName
+            entry.sizeBytes = sizeBytes
+            let title = FloppyDiskSet.untagged(entry.title)
+            if !title.isEmpty { entry.title = title }
+        }
+        NotificationCenter.default.post(name: .texelLibraryContentsChanged, object: self)
+    }
+
     func markPlayed(_ game: Game) {
         update(game) { $0.lastPlayedAt = Date() }
     }

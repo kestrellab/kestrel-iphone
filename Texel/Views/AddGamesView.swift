@@ -294,7 +294,8 @@ private struct StagedRow: View {
                         Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.v)
                             .accessibilityLabel("Identified from the file's contents")
                     }
-                    Text(game.isDuplicate ? "Already in your library".localized : "\(game.source) · \(game.sizeText)")
+                    Text(game.isDuplicate ? "Already in your library".localized
+                         : game.joinsGame.map { String(format: "Another disk for %@".localized, $0) } ?? "\(game.source) · \(game.sizeText)")
                         .foregroundStyle(game.isDuplicate ? .orange : .white.opacity(0.6))
                         .lineLimit(1).truncationMode(.middle)
                 }

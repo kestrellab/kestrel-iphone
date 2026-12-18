@@ -30,6 +30,9 @@ struct StagedGame: Identifiable {
     /// The game's name in the libretro database when its checksum or disc serial was recognised.
     var databaseName: String?
     var separateDiscNumber: Int?
+    /// More disks of a computer game that is in the library or further up the list: that game's title. Added, they join
+    /// it instead of becoming a game of their own (FloppyDiskSet).
+    var joinsGame: String?
     var coverState: CoverState = .searching
     var coverData: Data?
     var cover: UIImage?
@@ -136,6 +139,7 @@ final class ImportSession {
         staged[index].systemConfirmed = true
         guard staged[index].system != system else { return }
         staged[index].system = system
+        staged[index].joinsGame = nil
         staged[index].coverState = .searching
         staged[index].cover = nil
         staged[index].coverData = nil
@@ -221,8 +225,22 @@ final class ImportSession {
                 }
                 return true
             }
-            let known = library.games.contains { matches($0.title, $0.system, $0.sizeBytes, library.fileURL(for: $0)) }
+            var known = library.games.contains { matches($0.title, $0.system, $0.sizeBytes, library.fileURL(for: $0)) }
                 || staged.contains { matches($0.title, $0.system, $0.sizeBytes, $0.primary) }
+            // The sides and disks of one computer game share a title and a size, so those can't tell them apart: the
+            // names do. A disk whose game is already here joins it.
+            if game.root == nil {
+                let holders = Self.diskHolders(in: library)
+                    + staged.filter { $0.root == nil && !$0.isDuplicate }.map { FloppyDiskSet.Holder(id: $0.id, title: $0.title, system: $0.system, file: $0.primary) }
+                switch FloppyDiskSet.fit(game.primary, system: game.system, among: holders) {
+                case .notADisk: break
+                case .alone: known = false
+                case .present: known = true
+                case .joins(let holder):
+                    known = false
+                    game.joinsGame = holder.title
+                }
+            }
             game.isDuplicate = known
             game.include = !known
             staged.append(game)
@@ -232,6 +250,13 @@ final class ImportSession {
         rematchManuals(library: library)
         if !manualFiles.isEmpty && !cancelled { await stageManuals(manualFiles, library: library) }
         scanningName = nil
+    }
+
+    /// The library's computer games, which a disk added later may belong to.
+    @MainActor
+    private static func diskHolders(in library: LibraryStore) -> [FloppyDiskSet.Holder] {
+        library.games.filter { $0.system.isComputer && !$0.isDemo }
+            .map { FloppyDiskSet.Holder(id: $0.id, title: $0.displayTitle, system: $0.system, file: library.fileURL(for: $0)) }
     }
 
     /// Flattens folders into files, keeps game folders whole and lets each .cue claim the track files it names.
@@ -736,7 +761,56 @@ final class ImportSession {
             String(format: "%@ is installed, but its game isn’t in your library yet. Add the game and it will use it.".localized, $0.title)
         }
         let games = chosen.filter { $0.switchUpdateFor == nil && $0.switchAddOn == nil && $0.n3dsPackageFor == nil }
-        let moved = await Task.detached(priority: .userInitiated) { () -> [(Game, Data?, String, StagedGame.ID)] in
+        // Disks of a game that is already here wait until the rest is in the library, then join it (below).
+        var moved = await Self.move(games.filter { $0.joinsGame == nil }, to: gamesDirectory)
+        library.add(moved.map { $0.0 })
+        var addedGames: [StagedGame.ID: Game.ID] = [:]
+        for entry in moved { addedGames[entry.3] = entry.0.id }
+        var joinedSources: [String] = []
+        for item in games where item.joinsGame != nil {
+            switch FloppyDiskSet.fit(item.primary, system: item.system, among: Self.diskHolders(in: library)) {
+            case .joins(let holder):
+                let result = await Task.detached(priority: .userInitiated) {
+                    Result { try FloppyDiskSet.join(item.primary, to: holder.file, system: item.system) }
+                }.value
+                switch result {
+                case .success(let disks):
+                    library.setDisks(of: holder.id, fileName: disks.fileName, sizeBytes: disks.sizeBytes)
+                    addedGames[item.id] = holder.id
+                    joinedSources.append(item.source)
+                    commitNotes.append(String(format: "%@ now has all the disks you added. While playing, switch with Change disk in the game menu.".localized, holder.title))
+                case .failure(let error):
+                    commitProblems.append("\(item.title): \(error.localizedDescription)")
+                }
+            case .present:
+                joinedSources.append(item.source)
+            case .alone, .notADisk:
+                // The game it would have joined wasn't added after all.
+                let own = await Self.move([item], to: gamesDirectory)
+                library.add(own.map { $0.0 })
+                for entry in own { addedGames[entry.3] = entry.0.id }
+                moved += own
+            }
+        }
+        // Several disks for one game say so once.
+        commitNotes = commitNotes.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        let attached = await attachManuals(added: addedGames, library: library)
+        commitProblems += attached.problems
+        commitNotes += attached.notes
+        committedSources = Set(moved.map { $0.2 } + joinedSources + installed + installedPackages + attached.sources)
+        for (game, cover, _, _) in moved {
+            if let cover { library.setArt(cover, kind: .box, for: game.id) }
+            // Wide, portrait and banner art arrive in the background after the game is in the library.
+            Task { await library.fetchMissingArt(for: game) }
+        }
+        discard()
+        return moved.count + joinedSources.count + installed.count + installedPackages.count + attached.sources.count
+    }
+
+    /// Moves unpacked games into library folders of their own. One that can't be moved is left out.
+    @MainActor
+    private static func move(_ games: [StagedGame], to gamesDirectory: URL) async -> [(Game, Data?, String, StagedGame.ID)] {
+        await Task.detached(priority: .userInitiated) { () -> [(Game, Data?, String, StagedGame.ID)] in
             let fm = FileManager.default
             var done: [(Game, Data?, String, StagedGame.ID)] = []
             for item in games {
@@ -774,21 +848,6 @@ final class ImportSession {
             }
             return done
         }.value
-
-        library.add(moved.map { $0.0 })
-        var addedGames: [StagedGame.ID: Game.ID] = [:]
-        for entry in moved { addedGames[entry.3] = entry.0.id }
-        let attached = await attachManuals(added: addedGames, library: library)
-        commitProblems += attached.problems
-        commitNotes += attached.notes
-        committedSources = Set(moved.map { $0.2 } + installed + installedPackages + attached.sources)
-        for (game, cover, _, _) in moved {
-            if let cover { library.setArt(cover, kind: .box, for: game.id) }
-            // Wide, portrait and banner art arrive in the background after the game is in the library.
-            Task { await library.fetchMissingArt(for: game) }
-        }
-        discard()
-        return moved.count + installed.count + installedPackages.count + attached.sources.count
     }
 
     /// Clears the review list and deletes everything that was unpacked.

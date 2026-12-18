@@ -16,6 +16,13 @@ enum FloppyDiskSet {
         let side: Int
     }
 
+    /// Where a disk belongs in its set.
+    private struct Place: Hashable, Comparable {
+        let disk: Int
+        let side: Int
+        static func < (a: Place, b: Place) -> Bool { (a.disk, a.side) < (b.disk, b.side) }
+    }
+
     private static func sideNumber(_ text: String) -> Int {
         let c = text.lowercased()
         if let n = Int(c) { return n }
@@ -23,7 +30,13 @@ enum FloppyDiskSet {
     }
 
     private static func member(_ game: StagedGame) -> Member? {
-        let name = game.primary.deletingPathExtension().lastPathComponent
+        guard let (key, place) = identify(game.primary, system: game.system) else { return nil }
+        return Member(game: game, key: key, disk: place.disk, side: place.side)
+    }
+
+    /// The set a disk's name puts it in, and which of its disks it is. Nil when the name doesn't say.
+    private static func identify(_ file: URL, system: GameSystem) -> (key: String, place: Place)? {
+        let name = file.deletingPathExtension().lastPathComponent
         let range = NSRange(name.startIndex..., in: name)
         // The last disk tag in the name is the one that counts ("Disk Utility (Disk 2 of 2)").
         guard let match = tag.matches(in: name, range: range).last, let whole = Range(match.range, in: name) else { return nil }
@@ -33,8 +46,7 @@ enum FloppyDiskSet {
         guard group(1) != nil || side > 0 else { return nil }
         let rest = name.replacingCharacters(in: whole, with: " ")
             .lowercased().split(whereSeparator: { $0 == " " || $0 == "_" }).joined(separator: " ")
-        return Member(game: game, key: game.system.rawValue + "|" + game.primary.pathExtension.lowercased() + "|" + rest,
-                      disk: disk, side: side)
+        return (system.rawValue + "|" + file.pathExtension.lowercased() + "|" + rest, Place(disk: disk, side: side))
     }
 
     /// The floppy computers whose cores open an .m3u of disks. DOS games are folders and CD images, not disk sets.
@@ -57,13 +69,111 @@ enum FloppyDiskSet {
         return games.compactMap { consumed.contains($0.id) ? nil : replacements[$0.id] ?? $0 }
     }
 
+    // MARK: A disk added after the rest of its game
+
+    /// A game whose disks may be joined by more: one in the library, or one further up the review list.
+    struct Holder {
+        let id: UUID
+        let title: String
+        let system: GameSystem
+        let file: URL
+    }
+
+    enum Fit {
+        /// Not a numbered floppy disk: nothing here applies.
+        case notADisk
+        /// No game holds other disks of this set.
+        case alone
+        /// A game already holds every one of these disks.
+        case present
+        /// This game holds other disks of the set, and these belong with it.
+        case joins(Holder)
+    }
+
+    /// The disks of one game: the file itself, or the ones its playlist lists. Nil when a name doesn't say which disk
+    /// it is, or for a playlist with more in it than disk names (labels, save disks), which is left as its maker wrote it.
+    private static func disks(of file: URL, system: GameSystem) -> (key: String, files: [Place: URL])? {
+        guard joins(system) else { return nil }
+        var images = [file]
+        if file.pathExtension.lowercased() == "m3u" {
+            guard let text = try? String(contentsOf: file, encoding: .utf8),
+                  let listed = try? DiscFiles.companions(of: file), !listed.isEmpty else { return nil }
+            let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            guard lines == listed.map(\.lastPathComponent) else { return nil }
+            images = listed
+        }
+        var key: String?
+        var files: [Place: URL] = [:]
+        for image in images {
+            guard let (own, place) = identify(image, system: system), key == nil || key == own, files[place] == nil else { return nil }
+            key = own
+            files[place] = image
+        }
+        guard let key else { return nil }
+        return (key: key, files: files)
+    }
+
+    static func fit(_ file: URL, system: GameSystem, among holders: [Holder]) -> Fit {
+        guard let new = disks(of: file, system: system) else { return .notADisk }
+        let places = Set(new.files.keys)
+        let related = holders.filter { $0.system == system }.compactMap { holder -> (holder: Holder, places: Set<Place>)? in
+            guard let own = disks(of: holder.file, system: system), own.key == new.key else { return nil }
+            return (holder, Set(own.files.keys))
+        }
+        if related.contains(where: { places.isSubset(of: $0.places) }) { return .present }
+        // Sides added as games of their own by earlier versions: the one with the first disk takes the rest.
+        guard let first = related.min(by: { ($0.places.min() ?? Place(disk: .max, side: 0)) < ($1.places.min() ?? Place(disk: .max, side: 0)) })
+        else { return .alone }
+        return .joins(first.holder)
+    }
+
+    /// Copies the disks `existing` lacks from `added` into its folder and lists them all, in order, in a playlist there.
+    /// The disks already there stay as they are, so the game's own copies of them (its saves) still match. The playlist
+    /// is written last: if anything fails, the game is as it was.
+    static func join(_ added: URL, to existing: URL, system: GameSystem) throws -> (fileName: String, sizeBytes: Int64) {
+        let fm = FileManager.default
+        guard let old = disks(of: existing, system: system), let new = disks(of: added, system: system), old.key == new.key
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let folder = existing.deletingLastPathComponent()
+        var all = old.files
+        var copied: [URL] = []
+        do {
+            for (place, file) in new.files where all[place] == nil {
+                let target = folder.appendingPathComponent(file.lastPathComponent)
+                try fm.copyItem(at: file, to: target) // Never replaces a file: it throws if one has this name.
+                copied.append(target)
+                all[place] = target
+            }
+            let ordered = all.sorted { $0.key < $1.key }.map(\.value)
+            var playlist = existing
+            if existing.pathExtension.lowercased() != "m3u" {
+                let title = untagged(existing.deletingPathExtension().lastPathComponent)
+                playlist = folder.appendingPathComponent((title.isEmpty ? "Disks" : title) + ".m3u")
+                guard !fm.fileExists(atPath: playlist.path) else { throw CocoaError(.fileWriteFileExists) }
+            }
+            let text = ordered.map(\.lastPathComponent).joined(separator: "\n") + "\n"
+            let size = ordered.reduce(Int64(text.utf8.count)) { total, file in
+                total + Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            }
+            try text.write(to: playlist, atomically: true, encoding: .utf8)
+            return (playlist.lastPathComponent, size)
+        } catch {
+            copied.forEach { try? fm.removeItem(at: $0) }
+            throw error
+        }
+    }
+
+    /// A title without the part that says which disk it is.
+    static func untagged(_ title: String) -> String {
+        tag.stringByReplacingMatches(in: title, range: NSRange(title.startIndex..., in: title), withTemplate: "")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " -_·"))
+    }
+
     private static func makePlaylist(_ disks: [StagedGame], in scratch: URL) -> StagedGame? {
         let fm = FileManager.default
         let folder = scratch.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let first = disks[0]
-        let range = NSRange(first.title.startIndex..., in: first.title)
-        let stem = tag.stringByReplacingMatches(in: first.title, range: range, withTemplate: "")
-            .trimmingCharacters(in: CharacterSet(charactersIn: " -_·"))
+        let stem = untagged(first.title)
         let title = stem.isEmpty ? first.title : stem
         do {
             try fm.createDirectory(at: folder, withIntermediateDirectories: false)

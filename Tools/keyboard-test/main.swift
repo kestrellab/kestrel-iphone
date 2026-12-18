@@ -105,9 +105,9 @@ struct SampleScreen: View {
     }
 }
 
-@MainActor func draw(_ name: String, _ view: some View) {
+@MainActor func draw(_ name: String, scale: CGFloat = 2, _ view: some View) {
     let renderer = ImageRenderer(content: view)
-    renderer.scale = 2
+    renderer.scale = scale
     guard let image = renderer.cgImage, let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
         check(false, "picture \(name)")
         return
@@ -122,7 +122,7 @@ MainActor.assumeIsolated {
         let size = CGSize(width: width, height: height)
         draw(name, AppleIIPlayArea(size: size, landscape: width > height, aspect: 4.0 / 3, input: input) { SampleScreen(size: $0) })
     }
-    draw("keys", HStack(spacing: 8) {
+    draw("keys", scale: 5, HStack(spacing: 8) {
         ForEach(0..<3, id: \.self) { state in
             HStack(spacing: 0) {
                 AppleIIKeyFace(legend: "A", shifted: nil, down: state == 1, locked: state == 2).frame(width: 50, height: 54)

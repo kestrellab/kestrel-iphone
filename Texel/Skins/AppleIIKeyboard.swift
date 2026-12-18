@@ -241,7 +241,8 @@ struct AppleIICase: View {
         let foot: CGFloat = slim ? 7 : 22
         let deck = min(width - 12, 980)
         let shortLid: CGFloat = slim ? 30 : min(110, max(44, height * 0.22))
-        let room = (height - shortLid - foot - 18) / 5
+        // Five rows, and about half a row for the opening's far and near edges.
+        let room = (height - shortLid - foot - 14) / 5.55
         // Keys keep a real key's proportions where there is height to spare; the lid takes most of the rest.
         let keyHeight = min(60, max(24, room), max(30, (deck - 14) / 14.5 * 1.6))
         let lid = shortLid + (slim ? 0 : max(0, room - keyHeight) * 5 * 0.7)

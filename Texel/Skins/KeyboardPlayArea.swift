@@ -13,7 +13,9 @@ struct KeyboardPlayArea<Picture: View>: View {
     @ViewBuilder let picture: (CGSize) -> Picture
 
     var body: some View {
-        if landscape {
+        if system == .appleII {
+            AppleIIPlayArea(size: size, landscape: landscape, aspect: aspect, input: input, picture: picture)
+        } else if landscape {
             ZStack(alignment: .bottom) {
                 picture(size)
                     .frame(width: size.width, height: size.height)

@@ -950,6 +950,7 @@ final class EmulatorSession {
                 : kind.isComputer ? Computers.launchFile(for: kind, file: fileURL, game: game.id) : Engines.launchURL(for: kind, file: fileURL)
             // ScummVM takes typed keys and the mouse's right button (a two-finger tap) as a computer does.
             computer = kind.isComputer || kind == .scummvm ? ComputerInput() : nil
+            computer?.typesForAppleII = kind == .applewin
             if kind == .mame {
                 // MAME finds a clone's parent set, BIOS and device ROMs by name in its ROM folders, while each library game
                 // has a folder of its own: link the library's arcade sets where the core looks (ArcadeSets).

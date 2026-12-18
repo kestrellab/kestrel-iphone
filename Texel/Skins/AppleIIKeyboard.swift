@@ -521,7 +521,7 @@ struct AppleIIKeyFace: View {
             }
         }
         // The rim, worn smooth, catches the light at the front.
-        context.stroke(top, with: .linearGradient(Gradient(colors: [.white.opacity(0.16), .white.opacity(0.05), .white.opacity(0.34)]),
+        context.stroke(top, with: .linearGradient(Gradient(colors: [.white.opacity(0.08), .white.opacity(0.03), .white.opacity(0.22)]),
                                                   startPoint: CGPoint(x: 0, y: face.minY), endPoint: CGPoint(x: 0, y: face.maxY)), lineWidth: 0.7)
         context.opacity = 0.4
         context.fill(body, with: .tiledImage(AppleIIGrain.tile))
@@ -529,15 +529,17 @@ struct AppleIIKeyFace: View {
 
     /// Cream letters moulded into the cap.
     private func label(_ size: CGSize) -> some View {
-        let small = min(10, max(5.5, size.height * 0.24))
+        // Words stay clear of the rim on a phone's narrow keys.
+        let longest = legend.split(separator: "\n").map(\.count).max() ?? 1
+        let small = min(10, max(4.5, size.height * 0.24), max(4.5, size.width * 0.88 / (CGFloat(longest) * 0.7)))
         let large = min(20, max(10, min(size.height * 0.46, size.width * 0.74)))
         return Group {
             if let shifted {
-                VStack(spacing: size.height > 30 ? 0 : -2) {
+                VStack(spacing: 0) {
                     Text(verbatim: shifted)
                     Text(verbatim: legend)
                 }
-                .font(.custom("HelveticaNeue-Medium", fixedSize: min(large * 0.82, size.height * 0.38)))
+                .font(.custom("HelveticaNeue-Medium", fixedSize: min(large * 0.82, size.height * 0.35)))
             } else if legend.count > 1 {
                 Text(verbatim: legend).font(.custom("HelveticaNeue-Medium", fixedSize: small)).multilineTextAlignment(.center)
                     .lineLimit(legend.contains("\n") ? 2 : 1)

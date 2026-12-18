@@ -646,9 +646,6 @@ struct PlayerView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// The keyboard button changes the skin to the computer's own keyboard, where there are touch controls to change.
-    private var keyboardSwapsSkin: Bool { game.system == .appleII && showsTouchPad && session.computer != nil }
-
     private func playerHUD(showMenuButton: Bool, keyboardDocked: Bool = false) -> some View {
         VStack {
             HStack {
@@ -682,22 +679,7 @@ struct PlayerView: View {
                     .touchOnlyControl()
                     .accessibilityIdentifier("jaguar.keypad.toggle")
                 }
-                if keyboardSwapsSkin {
-                    // The Apple II: the pad turns into the computer's own keyboard, and back.
-                    Button {
-                        session.input.releaseAll()
-                        withAnimation(.easeOut(duration: 0.2)) { skins.toggleKeyboard(for: game.system) }
-                    } label: {
-                        Image(systemName: keyboardDocked ? "gamecontroller.fill" : "keyboard")
-                            .font(.system(size: 15, weight: .bold))
-                            .frame(width: 40, height: 40)
-                            .background(.black.opacity(0.45), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(keyboardDocked ? "Show game pad" : "Show keyboard")
-                    .touchOnlyControl()
-                    .accessibilityIdentifier("computer.keyboard.toggle")
-                } else if game.system.hasKeyboard && !keyboardDocked {
+                if game.system.hasKeyboard && !keyboardDocked {
                     Button { withAnimation(.easeOut(duration: 0.15)) { showComputerKeyboard.toggle() } } label: {
                         Image(systemName: showComputerKeyboard ? "keyboard.fill" : "keyboard")
                             .font(.system(size: 15, weight: .bold))
@@ -750,7 +732,7 @@ struct PlayerView: View {
                 .transition(.opacity)
             }
             Spacer()
-            if game.system.hasKeyboard && showComputerKeyboard && !keyboardDocked && !keyboardSwapsSkin, let computer = session.computer {
+            if game.system.hasKeyboard && showComputerKeyboard && !keyboardDocked, let computer = session.computer {
                 ComputerKeyboard(system: game.system, input: computer)
                     .frame(maxWidth: 940)
                     .padding(.bottom, 8)

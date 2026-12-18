@@ -102,7 +102,6 @@ struct InGameControls: ViewModifier {
     var supportsImports = true
     @Environment(SkinStore.self) private var skins
     @AppStorage(PadHaptics.preference) private var haptics = true
-    @AppStorage(KeyClack.preference) private var keyClack = true
     @AppStorage(RGBStickLights.preference) private var stickLights = true
     @State private var editing = false
     @State private var editAfterDismiss = false
@@ -171,7 +170,6 @@ struct InGameControls: ViewModifier {
                         }
                         Section {
                             Toggle("Touch control haptics", isOn: $haptics)
-                            if game.system == .appleII { Toggle("Keyboard sounds", isOn: $keyClack) }
                         }
                     } trailing: {
                         do {

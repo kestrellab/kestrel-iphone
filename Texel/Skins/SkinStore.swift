@@ -79,20 +79,6 @@ final class SkinStore {
         revision += 1
     }
 
-    /// The keyboard button of a computer with a keyboard skin of its own (the Apple II): the keyboard, or back to
-    /// whichever controls showed before it.
-    func toggleKeyboard(for system: GameSystem) {
-        let before = "controls.beforeKeyboard." + system.rawValue
-        let now = display(for: system)
-        if now == .keyboard {
-            let last = ControllerDisplay(rawValue: UserDefaults.standard.string(forKey: before) ?? "") ?? .skin
-            setDisplay(last == .keyboard ? .skin : last, for: system)
-        } else {
-            UserDefaults.standard.set(now.rawValue, forKey: before)
-            setDisplay(.keyboard, for: system)
-        }
-    }
-
     func opacity(for system: GameSystem) -> Double {
         _ = revision
         return min(1, max(0.1, UserDefaults.standard.object(forKey: "controls.opacity." + system.rawValue) as? Double ?? 0.60))

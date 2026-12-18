@@ -155,7 +155,7 @@ struct AppleIIPerspective {
     func point(_ column: CGFloat, _ row: CGFloat, lift: CGFloat = 0) -> CGPoint {
         let depth = 1 - row / Self.rows
         let scale = 1 / (1 + tilt * depth)
-        return CGPoint(x: width / 2 + (column / Self.units - 0.5) * width * scale * (1 + lift * 0.0022),
+        return CGPoint(x: width / 2 + (column / Self.units - 0.5) * width * scale * (1 + lift * 0.9 / width),
                        y: height - height * depth * (1 + tilt) * scale - lift * scale)
     }
 
@@ -246,7 +246,8 @@ struct AppleIICase: View {
         let keyHeight = min(60, max(24, room), max(30, (deck - 14) / 14.5 * 1.6))
         let lid = shortLid + (slim ? 0 : max(0, room - keyHeight) * 5 * 0.7)
         let view = AppleIIPerspective(width: deck - 14, height: keyHeight * 5)
-        let rise: CGFloat = 12 // From the lid's parts down to the far row of keys.
+        // From the lid's parts down to the far row of keys: room for the opening's far edge.
+        let rise = max(12, 4 - view.point(0, Self.farEdge).y)
         let near = height - lid - rise - view.height
         VStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: 12) {
@@ -267,9 +268,11 @@ struct AppleIICase: View {
         .accessibilityIdentifier("computer.keyboard")
     }
 
+    private static let farEdge: CGFloat = -0.34
+
     /// The opening the keys stand in, with a lip: its far edge is in shade and its near edge catches the light.
     private func well(_ view: AppleIIPerspective) -> some View {
-        let hole = AppleIIMould.rounded(view.quad(-0.22, AppleIIPerspective.units + 0.22, -0.34, AppleIIPerspective.rows + 0.16), 8)
+        let hole = AppleIIMould.rounded(view.quad(-0.22, AppleIIPerspective.units + 0.22, Self.farEdge, AppleIIPerspective.rows + 0.16), 8)
         return ZStack {
             hole.stroke(LinearGradient(colors: [AppleIIColor.edge, AppleIIColor.caseMid, AppleIIColor.caseHigh],
                                        startPoint: .top, endPoint: .bottom), lineWidth: 5)
@@ -399,18 +402,21 @@ struct AppleIIKeyboard: View {
     ]
 
     var body: some View {
-        // Every row is 14.5 keys wide. Far rows come first, so a nearer key covers the one behind it.
+        // Every row is 14.5 keys wide. A nearer key covers the one behind it, and in a row the key closer to the middle
+        // covers the one beyond it.
         let view = AppleIIPerspective(width: width, height: keyHeight * AppleIIPerspective.rows)
         ZStack(alignment: .topLeading) {
             ForEach(Self.rows.indices, id: \.self) { row in
                 ForEach(Self.rows[row].indices, id: \.self) { index in
                     let key = Self.rows[row][index]
-                    let mould = view.mould(column: Self.rows[row][..<index].reduce(0) { $0 + $1.width }, span: key.width, row: CGFloat(row))
+                    let column = Self.rows[row][..<index].reduce(0) { $0 + $1.width }
+                    let mould = view.mould(column: column, span: key.width, row: CGFloat(row))
                     AppleIIKeycap(legend: key.legend, shifted: key.shifted, name: key.name ?? key.legend,
                                   locked: key.role == .lock ? capsLock : latched.contains(key.code), mould: mould) { down in
                         press(key, down: down)
                     }
                     .offset(x: mould.origin.x, y: mould.origin.y)
+                    .zIndex(Double(row) * 20 - abs(Double(column + key.width / 2 - AppleIIPerspective.units / 2)))
                 }
             }
         }

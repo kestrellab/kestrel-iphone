@@ -14,6 +14,13 @@ enum PadHaptics {
     static func release() {}
 }
 
+if CommandLine.arguments.count == 6, CommandLine.arguments[2] == "film" {
+    let numbers = CommandLine.arguments[3...].compactMap { Int($0) }
+    MainActor.assumeIsolated {
+        film(folder: URL(fileURLWithPath: CommandLine.arguments[1]), slow: Double(numbers[0]), part: numbers[1], of: numbers[2])
+    }
+}
+
 var failures = 0
 func check(_ ok: Bool, _ what: String) {
     print(ok ? "ok   \(what)" : "FAIL \(what)")
@@ -152,8 +159,8 @@ MainActor.assumeIsolated {
     draw("keys", scale: 5, HStack(spacing: 8) {
         ForEach(0..<3, id: \.self) { state in
             HStack(spacing: 0) {
-                AppleIIKeyFace(legend: "A", shifted: nil, down: state == 1, locked: state == 2, mould: .single(CGSize(width: 50, height: 54)))
-                AppleIIKeyFace(legend: "1", shifted: "!", down: state == 1, locked: state == 2, mould: .single(CGSize(width: 50, height: 54)))
+                AppleIIKeyFace(legend: "A", shifted: nil, depth: [0, 1, 0.7][state], locked: state == 2, mould: .single(CGSize(width: 50, height: 54)))
+                AppleIIKeyFace(legend: "1", shifted: "!", depth: [0, 1, 0.7][state], locked: state == 2, mould: .single(CGSize(width: 50, height: 54)))
             }
         }
     }.padding(12).background(AppleIIColor.well))

@@ -174,7 +174,7 @@ struct AppleIIPerspective {
         let gap = 0.9 / (width / Self.units)
         return AppleIIMould(base: quad(column + gap, column + span - gap, row + 0.02, row + 0.98),
                             top: quad(column + side, column + span - side, row + 0.1, row + 0.86, lift: lift),
-                            cell: quad(column, column + span, row, row + 1, lift: lift * 0.5), travel: lift * 0.42)
+                            cell: quad(column, column + span, row, row + 1, lift: lift * 0.5), travel: lift * 0.6)
     }
 }
 
@@ -344,6 +344,23 @@ struct AppleIICase: View {
     }
 }
 
+/// Key positions set from outside instead of by fingers, for the preview film (Tools/film_apple_keyboard.sh).
+struct AppleIIDemo: Equatable {
+    var depths: [UInt32: CGFloat] = [:]
+    var lit: Set<UInt32> = []
+}
+
+private struct AppleIIDemoKey: EnvironmentKey {
+    static let defaultValue: AppleIIDemo? = nil
+}
+
+extension EnvironmentValues {
+    var appleIIDemo: AppleIIDemo? {
+        get { self[AppleIIDemoKey.self] }
+        set { self[AppleIIDemoKey.self] = newValue }
+    }
+}
+
 /// The keys. CONTROL and SHIFT stay down after a tap until the next key, so one finger can type a combination, or can be
 /// held with another finger. CAPS LOCK locks down, as on the machine, and starts down: early games read capitals only.
 /// The two Apple keys are the paddles' buttons too, so they are down only while a finger is on them.
@@ -375,6 +392,7 @@ struct AppleIIKeyboard: View {
     /// Modifiers under a finger.
     @State private var fingers: [UInt32: Finger] = [:]
     @State private var capsLock = true
+    @Environment(\.appleIIDemo) private var demo
 
     private static func letters(_ text: String) -> [Key] {
         text.map { Key(legend: String($0).uppercased(), code: UInt32($0.asciiValue ?? 0)) }
@@ -413,7 +431,8 @@ struct AppleIIKeyboard: View {
                     let column = Self.rows[row][..<index].reduce(0) { $0 + $1.width }
                     let mould = view.mould(column: column, span: key.width, row: CGFloat(row))
                     AppleIIKeycap(legend: key.legend, shifted: key.shifted, name: key.name ?? key.legend,
-                                  locked: key.role == .lock ? capsLock : latched.contains(key.code), mould: mould) { down in
+                                  locked: demo?.lit.contains(key.code) ?? (key.role == .lock ? capsLock : latched.contains(key.code)),
+                                  mould: mould, pose: demo.map { $0.depths[key.code] ?? 0 }) { down in
                         press(key, down: down)
                     }
                     .offset(x: mould.origin.x, y: mould.origin.y)
@@ -500,13 +519,20 @@ struct AppleIIKeycap: View {
     /// Held down without a finger: a latched modifier, or CAPS LOCK.
     let locked: Bool
     let mould: AppleIIMould
+    /// How far down, when something else than a finger decides.
+    var pose: CGFloat? = nil
     let send: (Bool) -> Void
     /// Resets itself when the system takes the touch away, so a key can't stay stuck.
     @GestureState private var touched = false
     @State private var down = false
 
+    /// Seconds a key takes to go down. It counts as pressed from the first moment.
+    static let strike = 0.04
+    private static let spring = Animation.spring(duration: 0.16, bounce: 0.35)
+
     var body: some View {
-        AppleIIKeyFace(legend: legend, shifted: shifted, down: down, locked: locked, mould: mould)
+        AppleIIKeyFace(legend: legend, shifted: shifted, depth: pose ?? (down ? 1 : (locked ? 0.7 : 0)), locked: locked, mould: mould)
+        .animation(Self.spring, value: locked)
         // The touch areas meet, so there are no gaps between the keys.
         .contentShape(Path { $0.addLines(mould.cell); $0.closeSubpath() })
         .gesture(
@@ -528,8 +554,7 @@ struct AppleIIKeycap: View {
 
     private func set(_ now: Bool) {
         guard down != now else { return }
-        // Down at once; back up on the spring.
-        if now { down = true } else { withAnimation(.spring(duration: 0.16, bounce: 0.35)) { down = false } }
+        withAnimation(now ? .easeOut(duration: Self.strike) : Self.spring) { down = now }
         send(now)
     }
 }
@@ -539,12 +564,12 @@ struct AppleIIKeycap: View {
 struct AppleIIKeyFace: View {
     let legend: String
     let shifted: String?
-    let down: Bool
+    /// From 0, up, to 1, all the way down.
+    let depth: CGFloat
     let locked: Bool
     let mould: AppleIIMould
 
     var body: some View {
-        let depth: CGFloat = down ? 1 : (locked ? 0.7 : 0)
         let face = mould.face
         ZStack(alignment: .topLeading) {
             AppleIIMould.rounded(mould.base, 3).fill(.black.opacity(0.85)).offset(y: 2.5).blur(radius: 1.2)

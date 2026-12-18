@@ -62,6 +62,33 @@ check(AppleIIKeyboard.rows.allSatisfy { abs($0.reduce(0) { $0 + $1.width } - 14.
 let codes = AppleIIKeyboard.rows.flatMap { $0.map(\.code) }
 check(Set(codes).count == codes.count, "no key twice")
 
+// Every point of the keys belongs to exactly one key, and each legend sits inside its own key's touch area.
+for size in [CGSize(width: 376, height: 208), CGSize(width: 349, height: 180), CGSize(width: 848, height: 130), CGSize(width: 808, height: 290)] {
+    let view = AppleIIPerspective(width: size.width, height: size.height)
+    var areas: [Path] = []
+    var inside = true
+    for (row, keys) in AppleIIKeyboard.rows.enumerated() {
+        var column: CGFloat = 0
+        for key in keys {
+            let mould = view.mould(column: column, span: key.width, row: CGFloat(row))
+            let area = Path { $0.addLines(mould.cell); $0.closeSubpath() }
+            inside = inside && area.contains(CGPoint(x: mould.face.midX, y: mould.face.midY))
+            areas.append(area.offsetBy(dx: mould.origin.x, dy: mould.origin.y))
+            column += key.width
+        }
+    }
+    var missed = 0, doubled = 0
+    for row in 0..<50 {
+        for column in 0..<145 {
+            let spot = view.point(CGFloat(column) / 10 + 0.053, CGFloat(row) / 10 + 0.053, lift: min(10, size.height / 5 * 0.17) * 0.5)
+            let hits = areas.filter { $0.contains(spot) }.count
+            if hits == 0 { missed += 1 }
+            if hits > 1 { doubled += 1 }
+        }
+    }
+    check(inside && missed == 0 && doubled == 0, "touch areas at \(Int(size.width))x\(Int(size.height)): \(missed) missed, \(doubled) doubled")
+}
+
 // MARK: The sounds
 
 let folder = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ".")
@@ -125,8 +152,8 @@ MainActor.assumeIsolated {
     draw("keys", scale: 5, HStack(spacing: 8) {
         ForEach(0..<3, id: \.self) { state in
             HStack(spacing: 0) {
-                AppleIIKeyFace(legend: "A", shifted: nil, down: state == 1, locked: state == 2).frame(width: 50, height: 54)
-                AppleIIKeyFace(legend: "1", shifted: "!", down: state == 1, locked: state == 2).frame(width: 50, height: 54)
+                AppleIIKeyFace(legend: "A", shifted: nil, down: state == 1, locked: state == 2, mould: .single(CGSize(width: 50, height: 54)))
+                AppleIIKeyFace(legend: "1", shifted: "!", down: state == 1, locked: state == 2, mould: .single(CGSize(width: 50, height: 54)))
             }
         }
     }.padding(12).background(AppleIIColor.well))

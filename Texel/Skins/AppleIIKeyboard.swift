@@ -21,12 +21,11 @@ struct AppleIIPlayArea<Picture: View>: View {
         let wide = size.width - 36
         let high = min(wide / shape, size.height * 0.42)
         let monitor = high + 48
-        let deck = max(200, size.height - top - monitor - 6)
+        let deck = max(200, size.height - top - monitor)
         return VStack(spacing: 0) {
             Color.black.frame(height: top)
             AppleIIMonitor { picture(CGSize(width: wide, height: high)).frame(width: wide, height: high) }
                 .frame(width: size.width - 8, height: monitor)
-            Color.black.frame(height: 6)
             AppleIICase(width: size.width, height: deck, input: input)
         }
         .frame(width: size.width, height: size.height, alignment: .top)
@@ -141,6 +140,95 @@ struct AppleIIMonitor<Picture: View>: View {
     }
 }
 
+/// Where things on the computer's deck land on the screen for someone sitting at it: the far rows are smaller and closer
+/// together, and whatever stands up from the deck leans away from the middle.
+struct AppleIIPerspective {
+    static let units: CGFloat = 14.5
+    static let rows: CGFloat = 5
+    let width: CGFloat
+    let height: CGFloat
+
+    /// How fast things shrink with distance. Less on a wide, low keyboard, whose ends would slant too much.
+    var tilt: CGFloat { min(0.17, height / max(1, width) * 0.5) }
+
+    /// `column` in key widths from the left, `row` in rows from the far edge, `lift` in points above the deck.
+    func point(_ column: CGFloat, _ row: CGFloat, lift: CGFloat = 0) -> CGPoint {
+        let depth = 1 - row / Self.rows
+        let scale = 1 / (1 + tilt * depth)
+        return CGPoint(x: width / 2 + (column / Self.units - 0.5) * width * scale * (1 + lift * 0.0022),
+                       y: height - height * depth * (1 + tilt) * scale - lift * scale)
+    }
+
+    /// Size at a height on the screen, measured up from the near edge of the keys, against the size there.
+    func scale(above y: CGFloat) -> CGFloat { max(0.3, 1 - y * tilt / (height * (1 + tilt))) }
+
+    /// Corners from the far left, clockwise.
+    func quad(_ left: CGFloat, _ right: CGFloat, _ far: CGFloat, _ near: CGFloat, lift: CGFloat = 0) -> [CGPoint] {
+        [point(left, far, lift: lift), point(right, far, lift: lift), point(right, near, lift: lift), point(left, near, lift: lift)]
+    }
+
+    func mould(column: CGFloat, span: CGFloat, row: CGFloat) -> AppleIIMould {
+        let pitch = height / Self.rows
+        let lift = min(10, pitch * 0.17)
+        let side = min(0.13, 5 / (width / Self.units))
+        let gap = 0.9 / (width / Self.units)
+        return AppleIIMould(base: quad(column + gap, column + span - gap, row + 0.02, row + 0.98),
+                            top: quad(column + side, column + span - side, row + 0.1, row + 0.86, lift: lift),
+                            cell: quad(column, column + span, row, row + 1, lift: lift * 0.5), travel: lift * 0.42)
+    }
+}
+
+/// One key's outline on the screen: its foot, its top and the area that answers to a finger.
+struct AppleIIMould {
+    static let margin: CGFloat = 5
+    let origin: CGPoint
+    let size: CGSize
+    let base: [CGPoint]
+    let top: [CGPoint]
+    let cell: [CGPoint]
+    let travel: CGFloat
+
+    init(base: [CGPoint], top: [CGPoint], cell: [CGPoint], travel: CGFloat) {
+        let all = base + top + cell
+        let left = all.map(\.x).min()! - Self.margin, right = all.map(\.x).max()! + Self.margin
+        let far = all.map(\.y).min()! - Self.margin, near = all.map(\.y).max()! + Self.margin
+        func local(_ points: [CGPoint]) -> [CGPoint] { points.map { CGPoint(x: $0.x - left, y: $0.y - far) } }
+        origin = CGPoint(x: left, y: far)
+        size = CGSize(width: right - left, height: near - far)
+        self.base = local(base)
+        self.top = local(top)
+        self.cell = local(cell)
+        self.travel = travel
+    }
+
+    /// A key on its own, in the middle of the view.
+    static func single(_ size: CGSize) -> AppleIIMould {
+        AppleIIPerspective(width: size.width * AppleIIPerspective.units, height: size.height * AppleIIPerspective.rows)
+            .mould(column: 6.75, span: 1, row: 3)
+    }
+
+    /// The top as an upright rectangle around its middle, for the legend.
+    var face: CGRect {
+        let wide = min(top[1].x - top[0].x, top[2].x - top[3].x), high = top[3].y - top[0].y
+        let middle = CGPoint(x: top.map(\.x).reduce(0, +) / 4, y: top.map(\.y).reduce(0, +) / 4)
+        return CGRect(x: middle.x - wide / 2, y: middle.y - high / 2, width: max(1, wide), height: max(1, high))
+    }
+
+    /// How far the far edge of the top is shifted sideways, for each point of height.
+    var lean: CGFloat { (top[0].x + top[1].x - top[2].x - top[3].x) / 2 / max(1, top[3].y - top[0].y) }
+
+    static func rounded(_ corners: [CGPoint], _ radius: CGFloat) -> Path {
+        Path { path in
+            let first = corners[0], last = corners[corners.count - 1]
+            path.move(to: CGPoint(x: (first.x + last.x) / 2, y: (first.y + last.y) / 2))
+            for index in corners.indices {
+                path.addArc(tangent1End: corners[index], tangent2End: corners[(index + 1) % corners.count], radius: radius)
+            }
+            path.closeSubpath()
+        }
+    }
+}
+
 /// The computer's case: a lid with vents and a badge, and the keyboard in its well.
 struct AppleIICase: View {
     let width: CGFloat
@@ -150,56 +238,71 @@ struct AppleIICase: View {
     var slim = false
 
     var body: some View {
-        let front: CGFloat = slim ? 6 : 16
+        let foot: CGFloat = slim ? 7 : 22
         let deck = min(width - 12, 980)
-        let shortLid: CGFloat = slim ? 28 : min(110, max(40, height * 0.22))
-        let room = (height - shortLid - front - 16 - AppleIIKeyboard.gap * 4) / 5
+        let shortLid: CGFloat = slim ? 30 : min(110, max(44, height * 0.22))
+        let room = (height - shortLid - foot - 18) / 5
         // Keys keep a real key's proportions where there is height to spare; the lid takes most of the rest.
-        let keyHeight = min(58, max(24, room), max(30, (deck - 14) / 14.5 * 1.55))
-        let lid = shortLid + (slim ? 0 : max(0, room - keyHeight) * 5 * 0.6)
+        let keyHeight = min(60, max(24, room), max(30, (deck - 14) / 14.5 * 1.6))
+        let lid = shortLid + (slim ? 0 : max(0, room - keyHeight) * 5 * 0.7)
+        let view = AppleIIPerspective(width: deck - 14, height: keyHeight * 5)
+        let rise: CGFloat = 12 // From the lid's parts down to the far row of keys.
+        let near = height - lid - rise - view.height
         VStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: 12) {
-                badge
+                badge.transformEffect(CGAffineTransform(a: 1, b: 0, c: slim ? -0.2 : -0.1, d: 1, tx: slim ? 3.6 : 2.2, ty: 0))
                 vents
-                AppleIIResetKey(input: input).frame(width: slim ? 52 : 46, height: slim ? 20 : 26)
+                AppleIIResetKey(input: input).frame(width: slim ? 54 : 48, height: slim ? 22 : 28)
             }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 5)
-            .frame(width: deck, height: lid, alignment: .bottom)
-            AppleIIKeyboard(input: input, width: deck - 14, keyHeight: keyHeight)
-                .padding(.horizontal, 7).padding(.vertical, 8)
-                .background {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(AppleIIColor.well.shadow(.inner(color: .black, radius: 6, y: 4)))
-                        // The opening's lip: its top edge is in shade and its bottom edge catches the light.
-                        .background {
-                            RoundedRectangle(cornerRadius: 12.5, style: .continuous)
-                                .fill(LinearGradient(colors: [AppleIIColor.edge, AppleIIColor.caseMid, AppleIIColor.caseHigh],
-                                                     startPoint: .top, endPoint: .bottom))
-                                .padding(-2.5)
-                        }
-                }
+            .padding(.bottom, 4)
+            .frame(width: deck * view.scale(above: view.height + rise) - 6, height: lid, alignment: .bottom)
+            AppleIIKeyboard(input: input, width: view.width, keyHeight: keyHeight)
+                .padding(.top, rise)
+                .background { well(view).offset(y: rise) }
             Spacer(minLength: 0)
         }
         .frame(width: width, height: height, alignment: .top)
-        .background {
-            UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16, style: .continuous)
-                .fill(LinearGradient(stops: [.init(color: AppleIIColor.caseHigh, location: 0), .init(color: AppleIIColor.caseMid, location: 0.25),
-                                             .init(color: AppleIIColor.caseLow, location: 1)], startPoint: .top, endPoint: .bottom))
-                .overlay { AppleIIGrain.paint(0.35) }
-                // The lid's seam and the rounded front edge.
-                .overlay(alignment: .bottom) {
-                    if !slim {
-                        LinearGradient(colors: [.clear, .black.opacity(0.22)], startPoint: .top, endPoint: .bottom).frame(height: 34)
-                    }
-                }
-                .overlay(alignment: .top) {
-                    LinearGradient(colors: [.white.opacity(0.65), .clear], startPoint: .top, endPoint: .bottom).frame(height: slim ? 3 : 7)
-                }
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16, style: .continuous))
-        }
+        .background { shell(view, near: near, foot: foot) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("computer.keyboard")
+    }
+
+    /// The opening the keys stand in, with a lip: its far edge is in shade and its near edge catches the light.
+    private func well(_ view: AppleIIPerspective) -> some View {
+        let hole = AppleIIMould.rounded(view.quad(-0.22, AppleIIPerspective.units + 0.22, -0.34, AppleIIPerspective.rows + 0.16), 8)
+        return ZStack {
+            hole.stroke(LinearGradient(colors: [AppleIIColor.edge, AppleIIColor.caseMid, AppleIIColor.caseHigh],
+                                       startPoint: .top, endPoint: .bottom), lineWidth: 5)
+            hole.fill(AppleIIColor.well.shadow(.inner(color: .black, radius: 6, y: 5)))
+        }
+    }
+
+    /// The case itself, widening towards you, with its upright front edge at the bottom.
+    private func shell(_ view: AppleIIPerspective, near: CGFloat, foot: CGFloat) -> some View {
+        let far = view.scale(above: height - near), close = view.scale(above: -near)
+        let top = (slim ? width : width - 8) / 2, bottom = top * close / far
+        let outline = AppleIIMould.rounded([CGPoint(x: width / 2 - top, y: 0), CGPoint(x: width / 2 + top, y: 0),
+                                            CGPoint(x: width / 2 + bottom, y: height + 20), CGPoint(x: width / 2 - bottom, y: height + 20)], 14)
+        return ZStack(alignment: .bottom) {
+            LinearGradient(stops: [.init(color: AppleIIColor.caseMid, location: 0), .init(color: AppleIIColor.caseHigh, location: 0.35),
+                                   .init(color: AppleIIColor.caseMid, location: 1)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [AppleIIColor.caseLow, AppleIIColor.edge], startPoint: .top, endPoint: .bottom)
+                .frame(height: foot)
+                .overlay(alignment: .top) {
+                    LinearGradient(colors: [.white.opacity(0.75), .clear], startPoint: .top, endPoint: .bottom).frame(height: 4)
+                }
+            AppleIIGrain.paint(0.35)
+        }
+        .overlay(alignment: .top) {
+            if slim {
+                LinearGradient(colors: [.white.opacity(0.65), .clear], startPoint: .top, endPoint: .bottom).frame(height: 3)
+            } else {
+                // The monitor's shadow.
+                LinearGradient(colors: [.black.opacity(0.55), .black.opacity(0.12), .clear], startPoint: .top, endPoint: .bottom).frame(height: 26)
+            }
+        }
+        .frame(width: width, height: height)
+        .clipShape(outline)
     }
 
     private var badge: some View {
@@ -222,10 +325,12 @@ struct AppleIICase: View {
 
     private var vents: some View {
         HStack(spacing: 5) {
-            ForEach(0..<14, id: \.self) { _ in
+            ForEach(0..<14, id: \.self) { slot in
                 Capsule().fill(Color(hex: 0x2B251B).shadow(.inner(color: .black, radius: 1, y: 1)))
                     .background { Capsule().fill(.white.opacity(0.7)).offset(x: 0.7, y: 0.8) }
-                    .frame(maxWidth: 3).frame(maxWidth: .infinity)
+                    .frame(maxWidth: 3)
+                    .rotationEffect(.degrees(Double(6 - slot) * (slim ? 1.5 : 0.6)))
+                    .frame(maxWidth: .infinity)
             }
         }
         .frame(height: slim ? 10 : 18)
@@ -239,8 +344,6 @@ struct AppleIICase: View {
 /// held with another finger. CAPS LOCK locks down, as on the machine, and starts down: early games read capitals only.
 /// The two Apple keys are the paddles' buttons too, so they are down only while a finger is on them.
 struct AppleIIKeyboard: View {
-    static let gap: CGFloat = 1.5
-
     enum Role { case plain, modifier, lock }
 
     struct Key: Identifiable {
@@ -296,22 +399,22 @@ struct AppleIIKeyboard: View {
     ]
 
     var body: some View {
-        // Every row is 14.5 keys wide; each key's frame holds its share of the gaps, so the rows end level.
-        let unit = width / 14.5
-        VStack(spacing: Self.gap) {
+        // Every row is 14.5 keys wide. Far rows come first, so a nearer key covers the one behind it.
+        let view = AppleIIPerspective(width: width, height: keyHeight * AppleIIPerspective.rows)
+        ZStack(alignment: .topLeading) {
             ForEach(Self.rows.indices, id: \.self) { row in
-                HStack(spacing: 0) {
-                    ForEach(Self.rows[row]) { key in
-                        AppleIIKeycap(legend: key.legend, shifted: key.shifted, name: key.name ?? key.legend,
-                                      locked: key.role == .lock ? capsLock : latched.contains(key.code)) { down in
-                            press(key, down: down)
-                        }
-                        .frame(width: unit * key.width, height: keyHeight)
+                ForEach(Self.rows[row].indices, id: \.self) { index in
+                    let key = Self.rows[row][index]
+                    let mould = view.mould(column: Self.rows[row][..<index].reduce(0) { $0 + $1.width }, span: key.width, row: CGFloat(row))
+                    AppleIIKeycap(legend: key.legend, shifted: key.shifted, name: key.name ?? key.legend,
+                                  locked: key.role == .lock ? capsLock : latched.contains(key.code), mould: mould) { down in
+                        press(key, down: down)
                     }
+                    .offset(x: mould.origin.x, y: mould.origin.y)
                 }
             }
         }
-        .frame(width: width)
+        .frame(width: width, height: view.height, alignment: .topLeading)
         .onAppear {
             capsLock = input.capsLock
             KeyClack.shared.start()
@@ -369,10 +472,14 @@ struct AppleIIResetKey: View {
     let input: ComputerInput
 
     var body: some View {
-        AppleIIKeycap(legend: "RESET", shifted: nil, name: "Reset", locked: false) { down in
-            KeyClack.shared.play(down: down, key: RetroKey.end, wide: false)
-            if down { PadHaptics.press() } else { PadHaptics.release() }
-            if !down || input.isHeld(RetroKey.leftControl) { input.setKey(RetroKey.end, down: down) }
+        GeometryReader { space in
+            let mould = AppleIIMould.single(space.size)
+            AppleIIKeycap(legend: "RESET", shifted: nil, name: "Reset", locked: false, mould: mould) { down in
+                KeyClack.shared.play(down: down, key: RetroKey.end, wide: false)
+                if down { PadHaptics.press() } else { PadHaptics.release() }
+                if !down || input.isHeld(RetroKey.leftControl) { input.setKey(RetroKey.end, down: down) }
+            }
+            .position(x: space.size.width / 2, y: space.size.height / 2)
         }
         .accessibilityHint("Press Control first to restart the computer")
     }
@@ -385,15 +492,16 @@ struct AppleIIKeycap: View {
     let name: String
     /// Held down without a finger: a latched modifier, or CAPS LOCK.
     let locked: Bool
+    let mould: AppleIIMould
     let send: (Bool) -> Void
     /// Resets itself when the system takes the touch away, so a key can't stay stuck.
     @GestureState private var touched = false
     @State private var down = false
 
     var body: some View {
-        AppleIIKeyFace(legend: legend, shifted: shifted, down: down, locked: locked)
-        // The touch area closes the gaps between the keys.
-        .contentShape(Rectangle())
+        AppleIIKeyFace(legend: legend, shifted: shifted, down: down, locked: locked, mould: mould)
+        // The touch areas meet, so there are no gaps between the keys.
+        .contentShape(Path { $0.addLines(mould.cell); $0.closeSubpath() })
         .gesture(
             DragGesture(minimumDistance: 0)
                 .updating($touched) { _, state, _ in state = true }
@@ -419,112 +527,108 @@ struct AppleIIKeycap: View {
     }
 }
 
-/// How a key looks: a moulded plastic cap with sloping sides and a dished top, standing on its stem in the well.
+/// How a key looks: a moulded plastic cap with sloping sides and a dished top, seen from where you sit.
 /// Pressed, the whole cap goes down and its shadow closes up.
 struct AppleIIKeyFace: View {
     let legend: String
     let shifted: String?
     let down: Bool
     let locked: Bool
+    let mould: AppleIIMould
 
     var body: some View {
-        GeometryReader { space in
-            let size = CGSize(width: max(1, space.size.width - AppleIIKeyboard.gap), height: max(1, space.size.height - Self.travel))
-            let depth: CGFloat = down ? 1 : (locked ? 0.7 : 0)
-            let face = Self.face(in: size)
+        let depth: CGFloat = down ? 1 : (locked ? 0.7 : 0)
+        let face = mould.face
+        ZStack(alignment: .topLeading) {
+            AppleIIMould.rounded(mould.base, 3).fill(.black.opacity(0.85)).offset(y: 2.5).blur(radius: 1.2)
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(.black.opacity(0.85))
-                    .frame(width: size.width, height: size.height)
-                    .offset(y: Self.travel)
-                    .blur(radius: 1.2)
-                ZStack(alignment: .topLeading) {
-                    Canvas { context, size in Self.mould(&context, size: size, bar: legend.isEmpty) }
-                    label(face.size)
-                        .frame(width: face.width, height: face.height)
-                        .offset(x: face.minX, y: face.minY)
-                    if locked {
-                        Circle().fill(AppleIIColor.lamp).frame(width: 3.5, height: 3.5)
-                            .shadow(color: AppleIIColor.lamp, radius: 2)
-                            .offset(x: face.maxX - 6, y: face.minY + 2.5)
-                    }
+                Canvas { [mould, legend] context, _ in Self.draw(&context, mould, bar: legend.isEmpty) }
+                label(face.size)
+                    .frame(width: face.width, height: face.height)
+                    .transformEffect(CGAffineTransform(a: 1, b: 0, c: -mould.lean, d: 1, tx: mould.lean * face.height / 2, ty: 0))
+                    .offset(x: face.minX, y: face.minY)
+                if locked {
+                    Circle().fill(AppleIIColor.lamp).frame(width: 3.5, height: 3.5)
+                        .shadow(color: AppleIIColor.lamp, radius: 2)
+                        .offset(x: mould.top[1].x - 7, y: mould.top[1].y + 2.5)
                 }
-                .frame(width: size.width, height: size.height)
-                .brightness(-0.07 * depth)
-                .scaleEffect(1 - 0.035 * depth)
-                .offset(y: Self.travel * depth)
             }
-            .padding(.horizontal, AppleIIKeyboard.gap / 2)
+            .brightness(-0.07 * depth)
+            .scaleEffect(1 - 0.02 * depth)
+            .offset(y: mould.travel * depth)
         }
+        .frame(width: mould.size.width, height: mould.size.height, alignment: .topLeading)
     }
 
-    private static let travel: CGFloat = 3
-
-    /// The top of the cap. The front slope shows the most, as it does from where you sit.
-    private static func face(in size: CGSize) -> CGRect {
-        let side = min(6.5, max(2.6, size.width * 0.12))
-        let back = max(1.5, size.height * 0.055)
-        let front = max(4, size.height * 0.17)
-        return CGRect(x: side, y: back, width: max(1, size.width - side * 2), height: max(1, size.height - back - front))
-    }
-
-    private static func mould(_ context: inout GraphicsContext, size: CGSize, bar: Bool) {
-        let base = CGRect(origin: .zero, size: size)
-        let face = face(in: size)
-        let body = Path(roundedRect: base, cornerRadius: min(4, size.width * 0.14), style: .continuous)
+    private static func draw(_ context: inout GraphicsContext, _ mould: AppleIIMould, bar: Bool) {
+        let (base, corners) = (mould.base, mould.top)
+        let face = mould.face
         let round = min(6, min(face.width, face.height) * 0.22)
-        let top = Path(roundedRect: face, cornerRadius: round, style: .continuous)
-        let inner = face.insetBy(dx: min(round, face.width / 3), dy: min(round, face.height / 3))
-
-        func slope(_ points: [CGPoint]) -> Path {
+        let top = AppleIIMould.rounded(corners, round)
+        let middle = CGPoint(x: face.midX, y: face.midY)
+        /// Corners moved towards the middle of the key.
+        func shrunk(_ points: [CGPoint], _ by: CGFloat) -> [CGPoint] {
+            points.map { CGPoint(x: $0.x + ($0.x < middle.x ? by : -by), y: $0.y + ($0.y < middle.y ? by : -by)) }
+        }
+        func shape(_ points: [CGPoint]) -> Path {
             Path { $0.addLines(points); $0.closeSubpath() }
         }
-        let (a, b) = (CGPoint(x: base.minX, y: base.minY), CGPoint(x: base.maxX, y: base.minY))
-        let (c, d) = (CGPoint(x: base.maxX, y: base.maxY), CGPoint(x: base.minX, y: base.maxY))
-        let (e, f) = (CGPoint(x: inner.minX, y: inner.minY), CGPoint(x: inner.maxX, y: inner.minY))
-        let (g, h) = (CGPoint(x: inner.maxX, y: inner.maxY), CGPoint(x: inner.minX, y: inner.maxY))
+        let inner = shrunk(corners, min(round, face.width / 3))
 
-        // The four slopes, their corners softened.
-        context.fill(body, with: .color(AppleIIColor.slopeFront))
-        context.drawLayer { layer in
-            layer.clip(to: body)
-            layer.addFilter(.blur(radius: 0.7))
-            layer.fill(slope([a, e, h, d]), with: .linearGradient(Gradient(colors: [AppleIIColor.slopeLeft, AppleIIColor.slopeFront]),
-                                                                  startPoint: a, endPoint: d))
-            layer.fill(slope([b, f, g, c]), with: .linearGradient(Gradient(colors: [AppleIIColor.slopeFront, AppleIIColor.slopeRight]),
-                                                                  startPoint: b, endPoint: c))
-            layer.fill(slope([d, h, g, c]), with: .linearGradient(Gradient(colors: [AppleIIColor.slopeFront, AppleIIColor.slopeFoot]),
-                                                                  startPoint: CGPoint(x: 0, y: face.maxY), endPoint: d))
-            layer.fill(slope([a, e, f, b]), with: .color(AppleIIColor.slopeTop))
-        }
-
-        // The top: hollow on a key, so the far wall is in shade and the near one lit; the space bar is rounded instead.
-        let shades = [AppleIIColor.keyFace, Color(hex: 0x5B493B), AppleIIColor.keyTop]
-        context.fill(top, with: .linearGradient(Gradient(colors: bar ? shades.reversed() : shades),
-                                                startPoint: CGPoint(x: face.midX, y: face.minY), endPoint: CGPoint(x: face.midX, y: face.maxY)))
-        context.drawLayer { layer in
-            layer.clip(to: top)
-            if !bar {
-                let wall = min(12, face.width * 0.36)
-                layer.fill(top, with: .linearGradient(Gradient(colors: [.black.opacity(0.3), .clear]),
-                                                      startPoint: CGPoint(x: face.minX, y: 0), endPoint: CGPoint(x: face.minX + wall, y: 0)))
-                layer.fill(top, with: .linearGradient(Gradient(colors: [.clear, .white.opacity(0.13)]),
-                                                      startPoint: CGPoint(x: face.maxX - wall, y: 0), endPoint: CGPoint(x: face.maxX, y: 0)))
-                // The soft shine of a ceiling light in the hollow.
-                let shine = CGPoint(x: face.minX + face.width * 0.6, y: face.minY + face.height * 0.74)
-                layer.fill(top, with: .radialGradient(Gradient(colors: [.white.opacity(0.14), .clear]), center: shine,
-                                                      startRadius: 0, endRadius: max(8, min(face.width, face.height) * 0.6)))
-            } else {
-                let line = CGRect(x: face.minX, y: face.minY + face.height * 0.14, width: face.width, height: face.height * 0.2)
-                layer.addFilter(.blur(radius: 2))
-                layer.fill(Path(line), with: .linearGradient(Gradient(colors: [.clear, .white.opacity(0.22), .white.opacity(0.1), .clear]),
-                                                             startPoint: CGPoint(x: face.minX, y: 0), endPoint: CGPoint(x: face.maxX, y: 0)))
+        context.drawLayer { cap in
+            // The cap's outline, its corners rounded by the stroke.
+            cap.clipToLayer { mask in
+                let soft = StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)
+                let (foot, head) = (shrunk(base, 2.5), shrunk(corners, 2.5))
+                for path in [shape(foot), shape(head), shape([head[0], head[3], foot[3], foot[0]]),
+                             shape([head[1], head[2], foot[2], foot[1]]), shape([head[3], head[2], foot[2], foot[3]])] {
+                    mask.fill(path, with: .color(.white))
+                    mask.stroke(path, with: .color(.white), style: soft)
+                }
             }
-        }
-        // The rim, worn smooth, catches the light at the front.
-        context.stroke(top, with: .linearGradient(Gradient(colors: [.white.opacity(0.08), .white.opacity(0.03), .white.opacity(0.22)]),
+            let everywhere = Path(CGRect(origin: .zero, size: mould.size))
+            cap.fill(everywhere, with: .color(AppleIIColor.slopeFront))
+            cap.drawLayer { layer in
+                layer.addFilter(.blur(radius: 0.6))
+                layer.fill(shape([base[0], inner[0], inner[1], base[1]]), with: .color(AppleIIColor.slopeTop))
+                layer.fill(shape([base[0], inner[0], inner[3], base[3]]),
+                           with: .linearGradient(Gradient(colors: [AppleIIColor.slopeLeft, AppleIIColor.slopeFront]), startPoint: base[0], endPoint: base[3]))
+                layer.fill(shape([base[1], inner[1], inner[2], base[2]]),
+                           with: .linearGradient(Gradient(colors: [AppleIIColor.slopeFront, AppleIIColor.slopeRight]), startPoint: base[1], endPoint: base[2]))
+                layer.fill(shape([base[3], inner[3], inner[2], base[2]]),
+                           with: .linearGradient(Gradient(colors: [AppleIIColor.slopeFront, AppleIIColor.slopeFoot]),
+                                                 startPoint: CGPoint(x: 0, y: corners[3].y), endPoint: CGPoint(x: 0, y: base[3].y)))
+            }
+
+            // The top: hollow on a key, so the far wall is in shade and the near one lit; the space bar is rounded instead.
+            let shades = [AppleIIColor.keyFace, Color(hex: 0x5B493B), AppleIIColor.keyTop]
+            cap.fill(top, with: .linearGradient(Gradient(colors: bar ? shades.reversed() : shades),
+                                                startPoint: CGPoint(x: middle.x, y: face.minY), endPoint: CGPoint(x: middle.x, y: face.maxY)))
+            cap.drawLayer { layer in
+                layer.clip(to: top)
+                if !bar {
+                    let wall = min(12, face.width * 0.36)
+                    layer.fill(top, with: .linearGradient(Gradient(colors: [.black.opacity(0.3), .clear]),
+                                                          startPoint: CGPoint(x: face.minX, y: 0), endPoint: CGPoint(x: face.minX + wall, y: 0)))
+                    layer.fill(top, with: .linearGradient(Gradient(colors: [.clear, .white.opacity(0.13)]),
+                                                          startPoint: CGPoint(x: face.maxX - wall, y: 0), endPoint: CGPoint(x: face.maxX, y: 0)))
+                    // The soft shine of a ceiling light in the hollow.
+                    let shine = CGPoint(x: face.minX + face.width * 0.6, y: face.minY + face.height * 0.74)
+                    layer.fill(top, with: .radialGradient(Gradient(colors: [.white.opacity(0.14), .clear]), center: shine,
+                                                          startRadius: 0, endRadius: max(8, min(face.width, face.height) * 0.6)))
+                } else {
+                    let line = CGRect(x: face.minX, y: face.minY + face.height * 0.14, width: face.width, height: face.height * 0.2)
+                    layer.addFilter(.blur(radius: 2))
+                    layer.fill(Path(line), with: .linearGradient(Gradient(colors: [.clear, .white.opacity(0.22), .white.opacity(0.1), .clear]),
+                                                                 startPoint: CGPoint(x: face.minX, y: 0), endPoint: CGPoint(x: face.maxX, y: 0)))
+                }
+            }
+            // The rim, worn smooth, catches the light at the front.
+            cap.stroke(top, with: .linearGradient(Gradient(colors: [.white.opacity(0.08), .white.opacity(0.03), .white.opacity(0.25)]),
                                                   startPoint: CGPoint(x: 0, y: face.minY), endPoint: CGPoint(x: 0, y: face.maxY)), lineWidth: 0.7)
-        context.opacity = 0.4
-        context.fill(body, with: .tiledImage(AppleIIGrain.tile))
+            cap.opacity = 0.4
+            cap.fill(everywhere, with: .tiledImage(AppleIIGrain.tile))
+        }
     }
 
     /// Cream letters moulded into the cap.

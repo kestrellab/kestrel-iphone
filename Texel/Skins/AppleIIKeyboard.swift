@@ -17,10 +17,10 @@ struct AppleIIPlayArea<Picture: View>: View {
     }
 
     /// How thick the monitor's parts are.
-    private var frame: AppleIITube {
-        if !landscape { return AppleIITube(roof: 12, rim: 9, chin: 25, wall: 10, margin: 5, strip: 0) }
-        return size.height > 600 ? AppleIITube(roof: 10, rim: 10, chin: 10, wall: 11, margin: 5, strip: 46)
-            : AppleIITube(roof: 5, rim: 5, chin: 5, wall: 6, margin: 3, strip: 34)
+    var frame: AppleIITube {
+        if !landscape { return AppleIITube(roof: 12, rim: 9, chin: 25, wall: 10, margin: size.width > 600 ? 14 : 7, strip: 0) }
+        return size.height > 600 ? AppleIITube(roof: 10, rim: 10, chin: 10, wall: 11, margin: 12, strip: 46)
+            : AppleIITube(roof: 5, rim: 5, chin: 5, wall: 6, margin: 5, strip: 34)
     }
     private var deck: CGFloat { min(340, max(176, size.height * 0.49)) } // Sideways.
 
@@ -161,9 +161,10 @@ struct AppleIITube {
         return out
     }
 
-    /// The glass's outline: a rounded rectangle, bulging like the picture on it.
+    /// The glass's outline: a rounded rectangle, bulging like the picture on it. The corners are tight enough to show the
+    /// picture's own corners, where a game may have text.
     static func outline(_ rect: CGRect) -> Path {
-        let corner = 0.12 * min(rect.width, rect.height)
+        let corner = 0.075 * min(rect.width, rect.height)
         let flat = Path(roundedRect: CGRect(x: 0, y: 0, width: rect.width, height: rect.height), cornerRadius: corner, style: .continuous)
         return Path { path in
             let steps = 240
@@ -449,7 +450,7 @@ struct AppleIICase: View {
                 Color.clear
                 AppleIIResetKey(input: input).frame(width: slim ? 54 : 48, height: slim ? 22 : 28).padding(.bottom, 4)
             }
-            .overlay(alignment: .top) { badge.frame(height: slim ? lid : ledge(lid)).offset(y: slim ? 1 : 4) }
+            .overlay(alignment: .top) { badge.frame(height: slim ? lid : ledge(lid)).offset(y: slim ? 1 : (ledge(lid) > 60 ? 4 : 1)) }
             .frame(width: deck * view.scale(above: view.height + rise) - 6, height: lid)
             AppleIIKeyboard(input: input, width: view.width, keyHeight: keyHeight)
                 .padding(.top, rise)

@@ -96,6 +96,18 @@ for size in [CGSize(width: 376, height: 208), CGSize(width: 349, height: 180), C
     check(inside && missed == 0 && doubled == 0, "touch areas at \(Int(size.width))x\(Int(size.height)): \(missed) missed, \(doubled) doubled")
 }
 
+// The glass shows the whole bent picture, corners included.
+for (width, height) in [(402.0, 840.0), (375.0, 667.0), (874.0, 402.0), (834.0, 1194.0), (1194.0, 834.0), (1032.0, 1376.0), (1376.0, 1032.0)] {
+    for shape in [4.0 / 3, 560.0 / 384] {
+        let area = AppleIIPlayArea(size: CGSize(width: width, height: height), landscape: width > height, aspect: shape, input: input) { _ in EmptyView() }
+        let (inside, margin) = (area.pictureSize, area.frame.margin)
+        let glass = AppleIITube.outline(CGRect(x: 0, y: 0, width: inside.width + margin * 2, height: inside.height + margin * 2))
+        let corner = AppleIITube.seen(CGPoint(x: 1, y: 1))
+        let spot = CGPoint(x: margin + (corner.x + 1) / 2 * inside.width - 0.5, y: margin + (corner.y + 1) / 2 * inside.height - 0.5)
+        check(glass.contains(spot), "the picture's corner shows at \(Int(width))x\(Int(height)), shape \(String(format: "%.2f", shape))")
+    }
+}
+
 // MARK: The sounds
 
 let folder = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ".")

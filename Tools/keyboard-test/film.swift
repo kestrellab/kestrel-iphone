@@ -189,7 +189,7 @@ private struct FilmScreen: View {
                     .frame(width: size.width, height: size.height)
                 let image: CGImage?
                 if close {
-                    let renderer = ImageRenderer(content: skin.offset(x: -150, y: -612)
+                    let renderer = ImageRenderer(content: skin.offset(x: -150, y: -618)
                         .frame(width: 160, height: 90, alignment: .topLeading).clipped())
                     renderer.scale = 8
                     image = renderer.cgImage

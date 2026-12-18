@@ -25,6 +25,7 @@ extension ScreenEffect {
         case .pocketGreen: "screenEffectPocketGreen"
         case .softPanel: "screenEffectSoftPanel"
         case .arcadeTube: "screenEffectArcadeTube"
+        case .curvedGlass: "screenEffectCurvedGlass"
         }
     }
 

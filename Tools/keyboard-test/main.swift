@@ -154,7 +154,9 @@ MainActor.assumeIsolated {
     for (name, width, height) in [("iphone", 402.0, 840.0), ("iphone-small", 375.0, 667.0), ("iphone-sideways", 874.0, 402.0),
                                   ("ipad", 834.0, 1194.0), ("ipad-sideways", 1194.0, 834.0)] {
         let size = CGSize(width: width, height: height)
-        draw(name, AppleIIPlayArea(size: size, landscape: width > height, aspect: 4.0 / 3, input: input) { SampleScreen(size: $0) })
+        let inside = AppleIIPlayArea(size: size, landscape: width > height, aspect: 4.0 / 3, input: input) { _ in EmptyView() }.pictureSize
+        let screen = bent(SampleScreen(size: inside), scale: 2)
+        draw(name, AppleIIPlayArea(size: size, landscape: width > height, aspect: 4.0 / 3, input: input) { _ in screen.resizable() })
     }
     draw("keys", scale: 5, HStack(spacing: 8) {
         ForEach(0..<3, id: \.self) { state in

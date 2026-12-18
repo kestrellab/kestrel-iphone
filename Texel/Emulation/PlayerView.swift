@@ -40,6 +40,7 @@ private extension EnvironmentValues {
 
 private struct GameScreenSurface: UIViewRepresentable {
     @Environment(\.vitaUsesBothPanels) var vitaUsesBothPanels
+    @Environment(\.appleIIGlass) var curvedGlass
 
     let session: EmulatorSession
     let crop: CGRect
@@ -74,7 +75,12 @@ private struct GameScreenSurface: UIViewRepresentable {
         view.accessibilityLabel = screenName
         view.hardwareLayer = hardwareLayer
         view.pointerCrop = touchCrop
-        view.setScreenEffect(screenEffect, parameters: session.screenEffectParameters)
+        // Behind the Apple II skin's curved glass the picture bends too, unless the player chose an effect.
+        if curvedGlass, screenEffect == .none {
+            view.setScreenEffect(.curvedGlass, parameters: .zero)
+        } else {
+            view.setScreenEffect(screenEffect, parameters: session.screenEffectParameters)
+        }
         if hardwareLayer == nil, view.layer.contents == nil, let frame = session.presentedSoftwareFrame {
             GameSurfaceView.show(frame, on: view.layer)
         }

@@ -88,6 +88,38 @@ func closeScript() -> KeyScript {
     return script
 }
 
+/// Draws a view the way the app's curved-glass shader shows the game (screenEffectCurvedGlass).
+@MainActor func bent(_ view: some View, scale: CGFloat) -> Image {
+    let renderer = ImageRenderer(content: view)
+    renderer.scale = scale
+    let flat = renderer.cgImage!
+    let (w, h) = (flat.width, flat.height)
+    func canvas() -> CGContext {
+        CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    }
+    let (from, to) = (canvas(), canvas())
+    from.draw(flat, in: CGRect(x: 0, y: 0, width: w, height: h))
+    let source = from.data!.assumingMemoryBound(to: UInt8.self), target = to.data!.assumingMemoryBound(to: UInt8.self)
+    let (bendX, bendY) = (Double(AppleIITube.bend.width), Double(AppleIITube.bend.height))
+    for y in 0..<h {
+        for x in 0..<w {
+            let (u, v) = ((Double(x) + 0.5) / Double(w) * 2 - 1, (Double(y) + 0.5) / Double(h) * 2 - 1)
+            let px = (u * (1 + v * v * bendX) + 1) / 2 * Double(w) - 0.5, py = (v * (1 + u * u * bendY) + 1) / 2 * Double(h) - 0.5
+            let at = (y * w + x) * 4
+            target[at + 3] = 255
+            guard px >= 0, py >= 0, px < Double(w - 1), py < Double(h - 1) else { continue }
+            let (cx, cy) = (Int(px), Int(py))
+            let (fx, fy) = (px - Double(cx), py - Double(cy))
+            for channel in 0..<3 {
+                func value(_ dx: Int, _ dy: Int) -> Double { Double(source[((cy + dy) * w + cx + dx) * 4 + channel]) }
+                target[at + channel] = UInt8((value(0, 0) * (1 - fx) + value(1, 0) * fx) * (1 - fy) + (value(0, 1) * (1 - fx) + value(1, 1) * fx) * fy)
+            }
+        }
+    }
+    return Image(decorative: to.makeImage()!, scale: scale)
+}
+
 private struct FilmScreen: View {
     let size: CGSize
     let text: String
@@ -140,6 +172,8 @@ private struct FilmScreen: View {
 
     let first = frames * part / parts, end = frames * (part + 1) / parts
     let began = Date()
+    let inside = AppleIIPlayArea(size: size, landscape: false, aspect: 4.0 / 3, input: input) { _ in EmptyView() }.pictureSize
+    var shown: (text: String, image: Image)?
     var last: (demo: AppleIIDemo, text: String, image: CGImage)?
     for frame in first..<end {
         autoreleasepool {
@@ -148,7 +182,9 @@ private struct FilmScreen: View {
             let text = "]" + script.text.filter { $0.at <= time }.map(\.what).joined()
             // Nothing moved: the same picture again.
             if last == nil || last!.demo != demo || last!.text != text {
-                let skin = AppleIIPlayArea(size: size, landscape: false, aspect: 4.0 / 3, input: input) { FilmScreen(size: $0, text: text) }
+                if shown?.text != text { shown = (text, bent(FilmScreen(size: inside, text: text), scale: 2)) }
+                let screen = shown!.image
+                let skin = AppleIIPlayArea(size: size, landscape: false, aspect: 4.0 / 3, input: input) { _ in screen.resizable() }
                     .environment(\.appleIIDemo, demo)
                     .frame(width: size.width, height: size.height)
                 let image: CGImage?

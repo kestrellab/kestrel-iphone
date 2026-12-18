@@ -16,38 +16,66 @@ struct AppleIIPlayArea<Picture: View>: View {
         if landscape { sideways } else { upright }
     }
 
+    /// How thick the monitor's parts are.
+    private var frame: AppleIITube {
+        if !landscape { return AppleIITube(roof: 12, rim: 9, chin: 25, wall: 10, margin: 5, strip: 0) }
+        return size.height > 600 ? AppleIITube(roof: 10, rim: 10, chin: 10, wall: 11, margin: 5, strip: 46)
+            : AppleIITube(roof: 5, rim: 5, chin: 5, wall: 6, margin: 3, strip: 34)
+    }
+    private var deck: CGFloat { min(340, max(176, size.height * 0.49)) } // Sideways.
+
+    /// The game's picture inside the monitor.
+    var pictureSize: CGSize {
+        if landscape {
+            let high = size.height - deck - frame.around.height - 4
+            let wide = min(size.width - frame.around.width, high * shape)
+            return CGSize(width: wide, height: high)
+        }
+        let wide = size.width - 8 - frame.around.width
+        return CGSize(width: wide, height: min(wide / shape, size.height * 0.42))
+    }
+
+    private var screen: some View {
+        let inside = pictureSize
+        return AppleIIMonitor(tube: frame, inside: inside) {
+            picture(inside).frame(width: inside.width, height: inside.height).environment(\.appleIIGlass, true)
+        }
+    }
+
     private var upright: some View {
         let top: CGFloat = 54 // The buttons at the top of the screen.
-        let wide = size.width - 36
-        let high = min(wide / shape, size.height * 0.42)
-        let monitor = high + 48
-        let deck = max(200, size.height - top - monitor)
+        let monitor = pictureSize.height + frame.around.height
         return VStack(spacing: 0) {
             Color.black.frame(height: top)
-            AppleIIMonitor { picture(CGSize(width: wide, height: high)).frame(width: wide, height: high) }
-                .frame(width: size.width - 8, height: monitor)
-            AppleIICase(width: size.width, height: deck, input: input)
+            screen.zIndex(1)
+            AppleIICase(width: size.width, height: max(200, size.height - top - monitor), input: input)
         }
         .frame(width: size.width, height: size.height, alignment: .top)
-        .background(alignment: .bottom) { AppleIIColor.caseLow.frame(height: 40).ignoresSafeArea() }
+        .background(alignment: .bottom) { AppleIIColor.edge.frame(height: 40).ignoresSafeArea() }
         .background(Color.black)
     }
 
     /// Sideways the picture stays clear of the keys, since an Apple II game types at the bottom of its screen.
     private var sideways: some View {
-        let deck = min(340, max(176, size.height * 0.49))
-        let high = size.height - deck - 10
-        let wide = min(size.width, high * shape)
-        return VStack(spacing: 0) {
-            picture(CGSize(width: wide, height: high))
-                .frame(width: wide, height: high)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .padding(.vertical, 5)
+        VStack(spacing: 0) {
+            screen.padding(.top, 4).zIndex(1)
             AppleIICase(width: size.width, height: deck, input: input, slim: true)
         }
         .frame(width: size.width, height: size.height)
-        .background(alignment: .bottom) { AppleIIColor.caseLow.frame(height: 40).ignoresSafeArea() }
+        .background(alignment: .bottom) { AppleIIColor.edge.frame(height: 40).ignoresSafeArea() }
         .background(Color.black)
+    }
+}
+
+private struct AppleIIGlassKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// The game's picture is behind the monitor's curved glass, so it's drawn bent to match (`ScreenEffect.curvedGlass`).
+    var appleIIGlass: Bool {
+        get { self[AppleIIGlassKey.self] }
+        set { self[AppleIIGlassKey.self] = newValue }
     }
 }
 
@@ -56,6 +84,12 @@ enum AppleIIColor {
     static let caseMid = Color(hex: 0xDAD0B5)
     static let caseLow = Color(hex: 0xC2B696)
     static let edge = Color(hex: 0x8F8468)
+    /// The set-back frame around the tube: its walls by how they face the light.
+    static let wallTop = Color(hex: 0x5F5646)
+    static let wallLeft = Color(hex: 0x8B7F69)
+    static let wallRight = Color(hex: 0x776C58)
+    static let wallBottom = Color(hex: 0xC3B69C)
+    static let mask = Color(hex: 0xA5987F)
     static let well = Color(hex: 0x15100C)
     static let keyTop = Color(hex: 0x6B5646)
     static let keyFace = Color(hex: 0x4F3F33)
@@ -102,41 +136,201 @@ enum AppleIIGrain {
     }
 }
 
-/// The beige monitor around the picture: a dark tube mask, a lamp and two knobs.
+/// A picture tube's shape and the thickness of the monitor's parts around it.
+struct AppleIITube {
+    /// The monitor's top seen from above, its front's rim, the wider rim under the tube, the walls going in, the black
+    /// border around the picture, and the panel beside the tube.
+    let roof, rim, chin, wall, margin, strip: CGFloat
+
+    /// Looking from a little above, the lower wall shows more than the upper one.
+    var wallAbove: CGFloat { wall * 0.6 }
+    var wallBelow: CGFloat { wall * 1.3 }
+    var around: CGSize {
+        CGSize(width: 2 * (rim + wall + margin) + strip, height: roof + rim + chin + wallAbove + wallBelow + 2 * margin)
+    }
+
+    /// How far the sides bulge. The same numbers bend the picture (kTubeWarpX and kTubeWarpY in ScreenEffects.metal).
+    static let bend = CGSize(width: 0.06, height: 0.08)
+
+    /// Where a point of the flat picture is seen on the curved glass. Both from -1 to 1 across it.
+    static func seen(_ point: CGPoint) -> CGPoint {
+        var out = point
+        for _ in 0..<6 {
+            out = CGPoint(x: point.x / (1 + out.y * out.y * bend.width), y: point.y / (1 + out.x * out.x * bend.height))
+        }
+        return out
+    }
+
+    /// The glass's outline: a rounded rectangle, bulging like the picture on it.
+    static func outline(_ rect: CGRect) -> Path {
+        let corner = 0.12 * min(rect.width, rect.height)
+        let flat = Path(roundedRect: CGRect(x: 0, y: 0, width: rect.width, height: rect.height), cornerRadius: corner, style: .continuous)
+        return Path { path in
+            let steps = 240
+            for step in 0..<steps {
+                // A point on the flat outline, then where it is seen.
+                let share = CGFloat(step) / CGFloat(steps)
+                guard let spot = flat.trimmedPath(from: share, to: min(1, share + 0.002)).currentPoint else { continue }
+                let at = seen(CGPoint(x: spot.x / rect.width * 2 - 1, y: spot.y / rect.height * 2 - 1))
+                let place = CGPoint(x: rect.midX + at.x * rect.width / 2, y: rect.midY + at.y * rect.height / 2)
+                if path.isEmpty { path.move(to: place) } else { path.addLine(to: place) }
+            }
+            path.closeSubpath()
+        }
+    }
+}
+
+/// The beige monitor: the top of its box, a front with a deep set-back frame, and a tube with curved glass over the game.
 struct AppleIIMonitor<Picture: View>: View {
+    let tube: AppleIITube
+    let inside: CGSize
     @ViewBuilder let picture: Picture
 
     var body: some View {
-        let shell = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        VStack(spacing: 0) {
+        let size = CGSize(width: inside.width + tube.around.width, height: inside.height + tube.around.height)
+        let front = CGRect(x: 0, y: tube.roof, width: size.width, height: size.height - tube.roof)
+        let opening = CGRect(x: tube.rim, y: front.minY + tube.rim, width: front.width - tube.rim * 2 - tube.strip,
+                             height: front.height - tube.rim - tube.chin)
+        let back = CGRect(x: opening.minX + tube.wall, y: opening.minY + tube.wallAbove, width: opening.width - tube.wall * 2,
+                          height: opening.height - tube.wallAbove - tube.wallBelow)
+        let glass = AppleIITube.outline(back)
+        ZStack(alignment: .topLeading) {
+            box(size, front: front)
+            recess(opening, back: back, glass: glass)
             picture
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .padding(6)
-                .background(Color(hex: 0x17140F), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(AppleIIColor.edge.opacity(0.8), lineWidth: 1) }
-                .padding(.top, 8)
-            HStack(spacing: 10) {
-                Circle().fill(AppleIIColor.lamp).frame(width: 6, height: 6).shadow(color: AppleIIColor.lamp, radius: 3)
-                Text(verbatim: "MONITOR ][").font(.system(size: 9, weight: .semibold, design: .rounded)).foregroundStyle(AppleIIColor.edge)
-                Spacer()
-                ForEach(0..<2, id: \.self) { _ in
-                    Circle().fill(LinearGradient(colors: [AppleIIColor.caseHigh, AppleIIColor.edge], startPoint: .top, endPoint: .bottom))
-                        .frame(width: 13, height: 13)
-                        .overlay(alignment: .top) { Capsule().fill(AppleIIColor.keySide.opacity(0.7)).frame(width: 1.5, height: 5) }
+                .offset(x: back.minX + tube.margin, y: back.minY + tube.margin)
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                .clipShape(glass)
+            shine(back, glass: glass)
+            trim(front, opening: opening)
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+    }
+
+    private func box(_ size: CGSize, front: CGRect) -> some View {
+        let roof = AppleIIMould.rounded([CGPoint(x: size.width * 0.075, y: 0), CGPoint(x: size.width * 0.925, y: 0),
+                                         CGPoint(x: size.width - 2, y: front.minY + 6), CGPoint(x: 2, y: front.minY + 6)], 2)
+        let face = AppleIIMould.rounded([CGPoint(x: 0, y: front.minY), CGPoint(x: size.width, y: front.minY),
+                                         CGPoint(x: size.width - 4, y: front.maxY), CGPoint(x: 4, y: front.maxY)], 7)
+        return ZStack {
+            roof.fill(LinearGradient(colors: [Color(hex: 0x6F6550), Color(hex: 0xA3977C)], startPoint: .top,
+                                     endPoint: UnitPoint(x: 0.5, y: front.minY / size.height)))
+            face.fill(LinearGradient(colors: [AppleIIColor.caseHigh, AppleIIColor.caseHigh, AppleIIColor.caseMid],
+                                     startPoint: .top, endPoint: .bottom))
+            AppleIIGrain.paint(0.3).clipShape(face)
+            face.stroke(LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.15), .black.opacity(0.3)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+        }
+    }
+
+    private func recess(_ opening: CGRect, back: CGRect, glass: Path) -> some View {
+        Canvas { context, _ in
+            func quad(_ points: [CGPoint]) -> Path { Path { $0.addLines(points); $0.closeSubpath() } }
+            let (a, b) = (CGPoint(x: opening.minX, y: opening.minY), CGPoint(x: opening.maxX, y: opening.minY))
+            let (c, d) = (CGPoint(x: opening.maxX, y: opening.maxY), CGPoint(x: opening.minX, y: opening.maxY))
+            let (e, f) = (CGPoint(x: back.minX, y: back.minY), CGPoint(x: back.maxX, y: back.minY))
+            let (g, h) = (CGPoint(x: back.maxX, y: back.maxY), CGPoint(x: back.minX, y: back.maxY))
+            // The gap between the front and the frame, then the frame's four walls.
+            let edge = Path(roundedRect: opening, cornerRadius: 4, style: .continuous)
+            context.stroke(Path(roundedRect: opening.insetBy(dx: -0.8, dy: -0.8), cornerRadius: 5, style: .continuous),
+                           with: .color(.white.opacity(0.7)), lineWidth: 1)
+            context.drawLayer { layer in
+                layer.clip(to: edge)
+                layer.fill(edge, with: .color(AppleIIColor.mask))
+                layer.drawLayer { walls in
+                    walls.addFilter(.blur(radius: 0.4))
+                    walls.fill(quad([a, e, h, d]), with: .linearGradient(Gradient(colors: [AppleIIColor.wallTop, AppleIIColor.wallLeft]), startPoint: a, endPoint: d))
+                    walls.fill(quad([b, f, g, c]), with: .linearGradient(Gradient(colors: [AppleIIColor.wallTop, AppleIIColor.wallRight]), startPoint: b, endPoint: c))
+                    walls.fill(quad([d, h, g, c]), with: .linearGradient(Gradient(colors: [AppleIIColor.mask, AppleIIColor.wallBottom]),
+                                                                         startPoint: h, endPoint: CGPoint(x: h.x, y: d.y)))
+                    walls.fill(quad([a, e, f, b]), with: .color(AppleIIColor.wallTop))
+                }
+                // The front's shadow falls into the frame from above.
+                layer.fill(edge, with: .linearGradient(Gradient(colors: [.black.opacity(0.45), .clear]), startPoint: a,
+                                                       endPoint: CGPoint(x: a.x, y: a.y + tube.wall * 2.4)))
+                layer.opacity = 0.35
+                layer.fill(edge, with: .tiledImage(AppleIIGrain.tile))
+            }
+            context.stroke(edge, with: .color(Color(hex: 0x3A3225)), lineWidth: 1.2)
+            // The tube's rubber edge, and the dark glass.
+            context.stroke(glass, with: .color(.white.opacity(0.25)), lineWidth: 5)
+            context.stroke(glass, with: .color(Color(hex: 0x16130E)), lineWidth: 3.6)
+            context.fill(glass, with: .color(.black))
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// The room in the glass: a window's soft light, and darker edges where the glass turns away.
+    private func shine(_ back: CGRect, glass: Path) -> some View {
+        Canvas { context, _ in
+            context.clip(to: glass)
+            let middle = CGPoint(x: back.midX, y: back.midY)
+            let reach = hypot(back.width, back.height) / 2
+            context.fill(glass, with: .radialGradient(Gradient(stops: [.init(color: .clear, location: 0.72), .init(color: .black.opacity(0.4), location: 1)]),
+                                                      center: middle, startRadius: 0, endRadius: reach))
+            context.drawLayer { layer in
+                layer.addFilter(.blur(radius: back.height * 0.07))
+                let (w, h) = (back.width, back.height)
+                let window = Path { path in
+                    path.move(to: CGPoint(x: back.minX + w * 0.1, y: back.minY + h * 0.06))
+                    path.addQuadCurve(to: CGPoint(x: back.minX + w * 0.5, y: back.minY + h * 0.03),
+                                      control: CGPoint(x: back.minX + w * 0.3, y: back.minY + h * 0.01))
+                    path.addQuadCurve(to: CGPoint(x: back.minX + w * 0.28, y: back.minY + h * 0.62),
+                                      control: CGPoint(x: back.minX + w * 0.42, y: back.minY + h * 0.36))
+                    path.addQuadCurve(to: CGPoint(x: back.minX + w * 0.08, y: back.minY + h * 0.68),
+                                      control: CGPoint(x: back.minX + w * 0.18, y: back.minY + h * 0.67))
+                    path.closeSubpath()
+                }
+                layer.fill(window, with: .linearGradient(Gradient(colors: [Color(hex: 0xC9E0E4).opacity(0.2), Color(hex: 0xC9E0E4).opacity(0.03)]),
+                                                         startPoint: CGPoint(x: back.minX, y: back.minY), endPoint: CGPoint(x: back.minX + w * 0.3, y: back.minY + h * 0.7)))
+                let low = Path(ellipseIn: CGRect(x: back.minX + w * 0.45, y: back.maxY - h * 0.1, width: w * 0.5, height: h * 0.1))
+                layer.fill(low, with: .color(Color(hex: 0xE9DFC4).opacity(0.1)))
+            }
+            // The glass's turned edge catches a thin line of light.
+            context.stroke(glass, with: .linearGradient(Gradient(colors: [.white.opacity(0.3), .clear, .white.opacity(0.12)]),
+                                                        startPoint: CGPoint(x: back.minX, y: back.minY), endPoint: CGPoint(x: back.maxX, y: back.maxY)), lineWidth: 1.6)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// The lamp, name and knobs: under the tube, or on the panel beside it.
+    private func trim(_ front: CGRect, opening: CGRect) -> some View {
+        let beside = tube.strip > 0
+        let area = beside ? CGRect(x: opening.maxX + 2, y: front.minY + 4, width: front.maxX - opening.maxX - 4, height: front.height - 10)
+            : CGRect(x: opening.minX + 10, y: opening.maxY, width: opening.width - 20, height: front.maxY - opening.maxY)
+        let lamp = Circle().fill(AppleIIColor.lamp).frame(width: 5, height: 5).shadow(color: AppleIIColor.lamp, radius: 3)
+        let knobs = ForEach(0..<2, id: \.self) { _ in
+            Circle().fill(LinearGradient(colors: [AppleIIColor.caseHigh, AppleIIColor.edge], startPoint: .top, endPoint: .bottom))
+                .frame(width: 13, height: 13)
+                .overlay(alignment: .top) { Capsule().fill(AppleIIColor.keySide.opacity(0.7)).frame(width: 1.5, height: 5) }
+                .shadow(color: .black.opacity(0.35), radius: 1, y: 1)
+        }
+        return Group {
+            if beside {
+                VStack(spacing: 8) {
+                    lamp.padding(.top, 8)
+                    Spacer()
+                    knobs
+                }
+                .padding(.bottom, 6)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .leading) {
+                    HStack(spacing: 0) { Color.black.opacity(0.35).frame(width: 0.8); Color.white.opacity(0.7).frame(width: 0.8) }
+                }
+            } else {
+                HStack(spacing: 9) {
+                    lamp
+                    Text(verbatim: "MONITOR ][").font(.system(size: 9, weight: .semibold, design: .rounded)).foregroundStyle(AppleIIColor.edge)
+                    Spacer()
+                    knobs
                 }
             }
-            .padding(.horizontal, 22)
-            .frame(maxHeight: .infinity)
-            .accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity)
-        .background(LinearGradient(colors: [AppleIIColor.caseHigh, AppleIIColor.caseMid, AppleIIColor.caseLow],
-                                   startPoint: .top, endPoint: .bottom), in: shell)
-        .background { shell.fill(.black) }
-        .overlay {
-            shell.strokeBorder(LinearGradient(colors: [.white.opacity(0.75), .white.opacity(0.1), .black.opacity(0.35)],
-                                              startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5)
-        }
+        .frame(width: area.width, height: area.height)
+        .offset(x: area.minX, y: area.minY)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -229,7 +423,7 @@ struct AppleIIMould {
     }
 }
 
-/// The computer's case: a lid with vents and a badge, and the keyboard in its well.
+/// The computer's case: a lid with a badge, and the keyboard in its well.
 struct AppleIICase: View {
     let width: CGFloat
     let height: CGFloat
@@ -251,25 +445,27 @@ struct AppleIICase: View {
         let rise = max(12, 4 - view.point(0, Self.farEdge).y)
         let near = height - lid - rise - view.height
         VStack(spacing: 0) {
-            HStack(alignment: .bottom, spacing: 12) {
-                badge.transformEffect(CGAffineTransform(a: 1, b: 0, c: slim ? -0.2 : -0.1, d: 1, tx: slim ? 3.6 : 2.2, ty: 0))
-                vents
-                AppleIIResetKey(input: input).frame(width: slim ? 54 : 48, height: slim ? 22 : 28)
+            ZStack(alignment: .bottomTrailing) {
+                Color.clear
+                AppleIIResetKey(input: input).frame(width: slim ? 54 : 48, height: slim ? 22 : 28).padding(.bottom, 4)
             }
-            .padding(.bottom, 4)
-            .frame(width: deck * view.scale(above: view.height + rise) - 6, height: lid, alignment: .bottom)
+            .overlay(alignment: .top) { badge.frame(height: slim ? lid : ledge(lid)).offset(y: slim ? 1 : 4) }
+            .frame(width: deck * view.scale(above: view.height + rise) - 6, height: lid)
             AppleIIKeyboard(input: input, width: view.width, keyHeight: keyHeight)
                 .padding(.top, rise)
                 .background { well(view).offset(y: rise) }
             Spacer(minLength: 0)
         }
         .frame(width: width, height: height, alignment: .top)
-        .background { shell(view, near: near, foot: foot) }
+        .background { shell(view, near: near, foot: foot, ledge: ledge(lid)) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("computer.keyboard")
     }
 
     private static let farEdge: CGFloat = -0.34
+
+    /// Where the lid ends and the part with the keys begins.
+    private func ledge(_ lid: CGFloat) -> CGFloat { lid - 38 }
 
     /// The opening the keys stand in, with a lip: its far edge is in shade and its near edge catches the light.
     private func well(_ view: AppleIIPerspective) -> some View {
@@ -282,7 +478,7 @@ struct AppleIICase: View {
     }
 
     /// The case itself, widening towards you, with its upright front edge at the bottom.
-    private func shell(_ view: AppleIIPerspective, near: CGFloat, foot: CGFloat) -> some View {
+    private func shell(_ view: AppleIIPerspective, near: CGFloat, foot: CGFloat, ledge: CGFloat) -> some View {
         let far = view.scale(above: height - near), close = view.scale(above: -near)
         let top = (slim ? width : width - 8) / 2, bottom = top * close / far
         let outline = AppleIIMould.rounded([CGPoint(x: width / 2 - top, y: 0), CGPoint(x: width / 2 + top, y: 0),
@@ -295,6 +491,7 @@ struct AppleIICase: View {
                 .overlay(alignment: .top) {
                     LinearGradient(colors: [.white.opacity(0.75), .clear], startPoint: .top, endPoint: .bottom).frame(height: 4)
                 }
+            if !slim { lid(view, top: top, above: height - near, ledge: ledge) }
             AppleIIGrain.paint(0.35)
         }
         .overlay(alignment: .top) {
@@ -307,6 +504,32 @@ struct AppleIICase: View {
         }
         .frame(width: width, height: height)
         .clipShape(outline)
+    }
+
+    /// The lid's removable panel: two seams running towards you, and the step down to the keys.
+    private func lid(_ view: AppleIIPerspective, top: CGFloat, above: CGFloat, ledge: CGFloat) -> some View {
+        Canvas { context, size in
+            let shrink = view.scale(above: above - ledge) / view.scale(above: above)
+            let step = Path { path in
+                path.move(to: CGPoint(x: 0, y: ledge))
+                path.addLine(to: CGPoint(x: size.width, y: ledge))
+            }
+            // The step's rounded edge: lit on top, in shade below.
+            context.fill(Path(CGRect(x: 0, y: ledge - 12, width: size.width, height: 12)),
+                         with: .linearGradient(Gradient(colors: [.clear, .white.opacity(0.4)]), startPoint: CGPoint(x: 0, y: ledge - 12), endPoint: CGPoint(x: 0, y: ledge)))
+            context.fill(Path(CGRect(x: 0, y: ledge, width: size.width, height: 9)),
+                         with: .linearGradient(Gradient(colors: [.black.opacity(0.28), .clear]), startPoint: CGPoint(x: 0, y: ledge), endPoint: CGPoint(x: 0, y: ledge + 9)))
+            context.stroke(step, with: .color(.white.opacity(0.7)), lineWidth: 1)
+            for side in [-1.0, 1.0] {
+                let seam = Path { path in
+                    path.move(to: CGPoint(x: size.width / 2 + side * top * 0.74, y: 0))
+                    path.addLine(to: CGPoint(x: size.width / 2 + side * top * 0.74 * shrink, y: ledge))
+                }
+                context.stroke(seam.offsetBy(dx: 1, dy: 0), with: .color(.white.opacity(0.8)), lineWidth: 1)
+                context.stroke(seam, with: .color(Color(hex: 0x6B614C)), lineWidth: 1.1)
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     private var badge: some View {
@@ -324,22 +547,6 @@ struct AppleIICase: View {
                 .overlay { plate.strokeBorder(.white.opacity(0.2), lineWidth: 0.7) }
                 .shadow(color: .black.opacity(0.45), radius: 1.2, y: 1)
         }
-        .accessibilityHidden(true)
-    }
-
-    private var vents: some View {
-        HStack(spacing: 5) {
-            ForEach(0..<14, id: \.self) { slot in
-                Capsule().fill(Color(hex: 0x2B251B).shadow(.inner(color: .black, radius: 1, y: 1)))
-                    .background { Capsule().fill(.white.opacity(0.7)).offset(x: 0.7, y: 0.8) }
-                    .frame(maxWidth: 3)
-                    .rotationEffect(.degrees(Double(6 - slot) * (slim ? 1.5 : 0.6)))
-                    .frame(maxWidth: .infinity)
-            }
-        }
-        .frame(height: slim ? 10 : 18)
-        .frame(maxWidth: .infinity)
-        .padding(.bottom, 2)
         .accessibilityHidden(true)
     }
 }

@@ -369,7 +369,7 @@ struct AppleIIPerspective {
         let gap = 0.9 / (width / Self.units)
         return AppleIIMould(base: quad(column + gap, column + span - gap, row + 0.02, row + 0.98),
                             top: quad(column + side, column + span - side, row + 0.1, row + 0.86, lift: lift),
-                            cell: quad(column, column + span, row, row + 1, lift: lift * 0.5), travel: lift * 0.6)
+                            cell: quad(column, column + span, row, row + 1, lift: lift * 0.5), travel: lift * 0.9)
     }
 }
 
@@ -733,13 +733,19 @@ struct AppleIIKeycap: View {
     /// Resets itself when the system takes the touch away, so a key can't stay stuck.
     @GestureState private var touched = false
     @State private var down = false
+    /// The key looks pressed: for a moment longer than a quick tap, whose movement the finger hides.
+    @State private var sunk = false
+    @State private var presses = 0
+    @State private var pressedAt = Date.distantPast
 
     /// Seconds a key takes to go down. It counts as pressed from the first moment.
     static let strike = 0.04
-    private static let spring = Animation.spring(duration: 0.16, bounce: 0.35)
+    /// The shortest time a key looks pressed. The game hears about the release at once.
+    private static let shownFor = 0.14
+    private static let spring = Animation.spring(duration: 0.26, bounce: 0.35)
 
     var body: some View {
-        AppleIIKeyFace(legend: legend, shifted: shifted, depth: pose ?? (down ? 1 : (locked ? 0.7 : 0)), locked: locked, mould: mould)
+        AppleIIKeyFace(legend: legend, shifted: shifted, depth: pose ?? (sunk ? 1 : (locked ? 0.7 : 0)), locked: locked, mould: mould)
         .animation(Self.spring, value: locked)
         // The touch areas meet, so there are no gaps between the keys.
         .contentShape(Path { $0.addLines(mould.cell); $0.closeSubpath() })
@@ -762,8 +768,19 @@ struct AppleIIKeycap: View {
 
     private func set(_ now: Bool) {
         guard down != now else { return }
-        withAnimation(now ? .easeOut(duration: Self.strike) : Self.spring) { down = now }
+        down = now
         send(now)
+        if now {
+            presses += 1
+            pressedAt = Date()
+            withAnimation(.easeOut(duration: Self.strike)) { sunk = true }
+        } else {
+            let press = presses
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, Self.shownFor - Date().timeIntervalSince(pressedAt))) {
+                guard !down, presses == press else { return }
+                withAnimation(Self.spring) { sunk = false }
+            }
+        }
     }
 }
 
@@ -793,7 +810,7 @@ struct AppleIIKeyFace: View {
                         .offset(x: mould.top[1].x - 7, y: mould.top[1].y + 2.5)
                 }
             }
-            .brightness(-0.07 * depth)
+            .brightness(-0.12 * depth)
             .scaleEffect(1 - 0.02 * depth)
             .offset(y: mould.travel * depth)
         }

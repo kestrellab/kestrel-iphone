@@ -102,6 +102,8 @@ final class ImportSession {
     /// The library's games by name, and the games still being recognised from their contents.
     @ObservationIgnored private var libraryNames = SameGame.Index()
     @ObservationIgnored private var recognising: Set<StagedGame.ID> = []
+    @ObservationIgnored private var namesWorkedOut: [String: SameGame.Name] = [:]
+    @ObservationIgnored private var nameCheckWaiting = false
 
     private(set) var isCommitting = false
     /// What the last commit couldn't install (3DS updates and DLC), for the caller to show.
@@ -156,7 +158,7 @@ final class ImportSession {
         staged[index].system = system
         staged[index].joinsGame = nil
         staged[index].databaseName = nil
-        checkNames()
+        checkNamesSoon()
         staged[index].coverState = .searching
         staged[index].cover = nil
         staged[index].coverData = nil
@@ -262,9 +264,10 @@ final class ImportSession {
             game.isDuplicate = known
             game.include = !known
             staged.append(game)
-            checkNames()
+            checkNamesSoon()
             if !known && game.switchUpdateFor == nil && game.switchAddOn == nil { findCover(for: game.id) } else { setCoverState(.none, for: game.id) }
         }
+        checkNames()
         // Manuals, matched against the library and every game in the review list (ManualImport).
         rematchManuals(library: library)
         if !manualFiles.isEmpty && !cancelled { await stageManuals(manualFiles, library: library) }
@@ -291,11 +294,25 @@ final class ImportSession {
         var earlier = SameGame.Index()
         for index in staged.indices where staged[index].isOwnGame {
             let game = staged[index]
-            let name = SameGame.name(title: game.title, full: game.databaseName ?? game.originalName, disc: game.separateDiscNumber)
+            let full = game.databaseName ?? game.originalName
+            let key = "\(game.title)\n\(full)\n\(game.separateDiscNumber ?? 0)"
+            let name = namesWorkedOut[key] ?? SameGame.name(title: game.title, full: full, disc: game.separateDiscNumber)
+            namesWorkedOut[key] = name
             let match = libraryNames.find(name, system: game.system.rawValue) ?? earlier.find(name, system: game.system.rawValue)
             if match != game.sameAs { staged[index].sameAs = match }
             if !game.includeChosen, game.include != (match == nil) { staged[index].include = match == nil }
             if staged[index].include { earlier.add(name, system: game.system.rawValue, shown: game.title, inLibrary: false) }
+        }
+    }
+
+    /// Games are recognised one after another, hundreds in a big import: one look at the list serves several.
+    private func checkNamesSoon() {
+        guard !nameCheckWaiting else { return }
+        nameCheckWaiting = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            nameCheckWaiting = false
+            checkNames()
         }
     }
 
@@ -737,7 +754,7 @@ final class ImportSession {
                     title = GameIdentifier.displayTitle(fromDatabaseName: recognised)
                     staged[index].title = game.titleIncludingDisc(title)
                 }
-                checkNames()
+                checkNamesSoon()
             }
             recognising.remove(id)
 
@@ -765,6 +782,7 @@ final class ImportSession {
         // here already just now is left out, and the player is told, since the list is about to close.
         let leftOut = Set(staged.filter(\.leftOutAsCopy).map(\.id))
         for _ in 0..<30 where !recognising.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+        checkNames()
         let foundNow = staged.filter { $0.leftOutAsCopy && !leftOut.contains($0.id) }
         let chosen = staged.filter { $0.include && !$0.isDuplicate }
         let gamesDirectory = library.gamesDirectory

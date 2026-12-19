@@ -27,6 +27,10 @@ struct StagedGame: Identifiable {
     let source: String
     var isDuplicate: Bool
     var include: Bool
+    /// The game this one is another copy of by its name (SameGame): it is left out unless the player adds it anyway.
+    var sameAs: SameGame.Index.Match?
+    /// The player said whether to include it, so a name found later doesn't change that.
+    var includeChosen = false
     /// The game's name in the libretro database when its checksum or disc serial was recognised.
     var databaseName: String?
     var separateDiscNumber: Int?
@@ -52,6 +56,12 @@ struct StagedGame: Identifiable {
     var systemConfirmed = false
 
     /// The importer guessed the console and the player hasn't confirmed it yet.
+    /// Left out because its game is already here; the review list offers to add it anyway.
+    var leftOutAsCopy: Bool { !isDuplicate && sameAs != nil && !include }
+
+    /// A game, not an update or add-on for one, or another disk of one.
+    var isOwnGame: Bool { !isDuplicate && joinsGame == nil && switchUpdateFor == nil && switchAddOn == nil && n3dsPackageFor == nil }
+
     var needsSystemChoice: Bool { !systemChoices.isEmpty && !systemConfirmed }
 
     var sizeText: String { ByteCountFormatter.string(fromByteCount: sizeBytes, countStyle: .file) }
@@ -89,6 +99,10 @@ final class ImportSession {
         answerPassword(nil)
     }
 
+    /// The library's games by name, and the games still being recognised from their contents.
+    @ObservationIgnored private var libraryNames = SameGame.Index()
+    @ObservationIgnored private var recognising: Set<StagedGame.ID> = []
+
     private(set) var isCommitting = false
     /// What the last commit couldn't install (3DS updates and DLC), for the caller to show.
     private(set) var commitProblems: [String] = []
@@ -102,7 +116,7 @@ final class ImportSession {
 
     var isScanning: Bool { scanningName != nil }
     var selectedCount: Int { staged.filter { $0.include && !$0.isDuplicate }.count }
-    var duplicateCount: Int { staged.filter(\.isDuplicate).count }
+    var duplicateCount: Int { staged.filter { $0.isDuplicate || ($0.leftOutAsCopy && $0.sameAs?.inLibrary == true) }.count }
 
     /// A file or disc ready to stage: a main file plus any track files it owns.
     private struct Unit {
@@ -127,6 +141,7 @@ final class ImportSession {
     func setInclude(_ include: Bool, for id: StagedGame.ID) {
         guard let index = staged.firstIndex(where: { $0.id == id }) else { return }
         staged[index].include = include
+        staged[index].includeChosen = true
     }
 
     func setTitle(_ title: String, for id: StagedGame.ID) {
@@ -140,6 +155,8 @@ final class ImportSession {
         guard staged[index].system != system else { return }
         staged[index].system = system
         staged[index].joinsGame = nil
+        staged[index].databaseName = nil
+        checkNames()
         staged[index].coverState = .searching
         staged[index].cover = nil
         staged[index].coverData = nil
@@ -197,6 +214,7 @@ final class ImportSession {
             problems.append(contentsOf: result.problems)
             candidates.append(contentsOf: result.games)
         }
+        libraryNames = Self.names(of: library)
         let batch = candidates
         let root = scratch
         let games = await Task.detached { FloppyDiskSet.combine(GameCubeDiscSet.combine(batch, in: root), in: root) }.value
@@ -244,12 +262,41 @@ final class ImportSession {
             game.isDuplicate = known
             game.include = !known
             staged.append(game)
+            checkNames()
             if !known && game.switchUpdateFor == nil && game.switchAddOn == nil { findCover(for: game.id) } else { setCoverState(.none, for: game.id) }
         }
         // Manuals, matched against the library and every game in the review list (ManualImport).
         rematchManuals(library: library)
         if !manualFiles.isEmpty && !cancelled { await stageManuals(manualFiles, library: library) }
         scanningName = nil
+    }
+
+    // MARK: The same game under another name
+
+    @MainActor
+    private static func names(of library: LibraryStore) -> SameGame.Index {
+        var index = SameGame.Index()
+        for game in library.games where !game.isDemo {
+            let disc = game.system == .gamecube ? GameCubeDiscHeader(library.fileURL(for: game)).map { $0.number + 1 } : nil
+            let full = game.originalName ?? URL(fileURLWithPath: game.fileName).deletingPathExtension().lastPathComponent
+            index.add(SameGame.name(title: game.title, custom: game.customTitle, full: full, disc: disc),
+                      system: game.system.rawValue, shown: game.displayTitle, inLibrary: true)
+        }
+        return index
+    }
+
+    /// Looks for every game of the review list in the library and further up the list, by name. Run again when a game is
+    /// recognised or its console changes. What the player chose to include or leave out stays so.
+    private func checkNames() {
+        var earlier = SameGame.Index()
+        for index in staged.indices where staged[index].isOwnGame {
+            let game = staged[index]
+            let name = SameGame.name(title: game.title, full: game.databaseName ?? game.originalName, disc: game.separateDiscNumber)
+            let match = libraryNames.find(name, system: game.system.rawValue) ?? earlier.find(name, system: game.system.rawValue)
+            if match != game.sameAs { staged[index].sameAs = match }
+            if !game.includeChosen, game.include != (match == nil) { staged[index].include = match == nil }
+            if staged[index].include { earlier.add(name, system: game.system.rawValue, shown: game.title, inLibrary: false) }
+        }
     }
 
     /// The library's computer games, which a disk added later may belong to.
@@ -677,6 +724,7 @@ final class ImportSession {
     /// Identifies the game from its contents where possible, then looks for its cover.
     private func findCover(for id: StagedGame.ID) {
         guard let game = staged.first(where: { $0.id == id }) else { return }
+        recognising.insert(id)
         Task { @MainActor in
             var title = game.title
             var lookupName = game.originalName
@@ -689,7 +737,9 @@ final class ImportSession {
                     title = GameIdentifier.displayTitle(fromDatabaseName: recognised)
                     staged[index].title = game.titleIncludingDisc(title)
                 }
+                checkNames()
             }
+            recognising.remove(id)
 
             let match = await CoverArt.shared.find(originalName: lookupName, title: title, system: game.system)
             guard let index = staged.firstIndex(where: { $0.id == id }), staged[index].system == game.system else { return }
@@ -711,6 +761,11 @@ final class ImportSession {
     func commit(into library: LibraryStore) async -> Int {
         isCommitting = true
         defer { isCommitting = false }
+        // A game may only show which one it is once it's recognised: give that a moment before adding. One found to be
+        // here already just now is left out, and the player is told, since the list is about to close.
+        let leftOut = Set(staged.filter(\.leftOutAsCopy).map(\.id))
+        for _ in 0..<30 where !recognising.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+        let foundNow = staged.filter { $0.leftOutAsCopy && !leftOut.contains($0.id) }
         let chosen = staged.filter { $0.include && !$0.isDuplicate }
         let gamesDirectory = library.gamesDirectory
 
@@ -759,6 +814,9 @@ final class ImportSession {
         let installedNow = Set(installed + installedPackages)
         commitNotes = withoutGame.filter { installedNow.contains($0.source) }.map {
             String(format: "%@ is installed, but its game isn’t in your library yet. Add the game and it will use it.".localized, $0.title)
+        }
+        commitNotes += foundNow.map {
+            String(format: "%@ wasn’t added: you already have this game. To add another copy, pick it again and choose Add anyway.".localized, $0.title)
         }
         let games = chosen.filter { $0.switchUpdateFor == nil && $0.switchAddOn == nil && $0.n3dsPackageFor == nil }
         // Disks of a game that is already here wait until the rest is in the library, then join it (below).

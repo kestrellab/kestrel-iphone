@@ -294,10 +294,9 @@ private struct StagedRow: View {
                         Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.v)
                             .accessibilityLabel("Identified from the file's contents")
                     }
-                    Text(game.isDuplicate ? "Already in your library".localized
-                         : game.joinsGame.map { String(format: "Another disk for %@".localized, $0) } ?? "\(game.source) · \(game.sizeText)")
-                        .foregroundStyle(game.isDuplicate ? .orange : .white.opacity(0.6))
-                        .lineLimit(1).truncationMode(.middle)
+                    Text(copyText ?? game.joinsGame.map { String(format: "Another disk for %@".localized, $0) } ?? "\(game.source) · \(game.sizeText)")
+                        .foregroundStyle(copyText != nil ? .orange : .white.opacity(0.6))
+                        .lineLimit(game.isDuplicate || copyText == nil ? 1 : 2).truncationMode(.middle)
                 }
                 .font(.caption)
                 HStack(spacing: 8) {
@@ -335,21 +334,41 @@ private struct StagedRow: View {
                 }
             }
             Spacer(minLength: 0)
-            Button {
-                session.setInclude(!game.include, for: game.id)
-            } label: {
-                Image(systemName: game.include && !game.isDuplicate ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 26))
-                    .foregroundStyle(game.include && !game.isDuplicate ? Theme.v : .white.opacity(0.4))
-                    .frame(width: 44, height: 44)
+            if game.leftOutAsCopy {
+                Button("Add anyway") { session.setInclude(true, for: game.id) }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 10).frame(minHeight: 44)
+                    .background(.white.opacity(0.14), in: Capsule())
+            } else {
+                includeButton
             }
-            .buttonStyle(.plain)
-            .disabled(game.isDuplicate)
-            .accessibilityLabel(game.include ? "Included" : "Not included")
         }
         .padding(10)
         .glassCard(cornerRadius: 20)
         .opacity(game.isDuplicate ? 0.6 : 1)
+    }
+
+    /// What the row says when the game is here already: the same file, or the same game by its name.
+    private var copyText: String? {
+        if game.isDuplicate { return "Already in your library".localized }
+        guard let same = game.sameAs else { return nil }
+        return String(format: (same.inLibrary ? "Already in your library as %@" : "Same game as %@ in this list").localized, same.shown)
+    }
+
+    private var includeButton: some View {
+        Button {
+            session.setInclude(!game.include, for: game.id)
+        } label: {
+            Image(systemName: game.include && !game.isDuplicate ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 26))
+                .foregroundStyle(game.include && !game.isDuplicate ? Theme.v : .white.opacity(0.4))
+                .frame(width: 44, height: 44)
+        }
+        .buttonStyle(.plain)
+        .disabled(game.isDuplicate)
+        .accessibilityLabel(game.include ? "Included" : "Not included")
     }
 
     private var cover: some View {

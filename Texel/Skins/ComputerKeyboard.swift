@@ -23,6 +23,19 @@ struct ComputerKeyboard: View {
     private var rows: [[Key]] { Self.rows(for: system) }
 
     var body: some View {
+        if system == .appleII {
+            // The Apple II has a keyboard of its own, in its own case.
+            GeometryReader { geometry in
+                AppleIICase(width: geometry.size.width, height: geometry.size.height, input: input, slim: true)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .frame(height: 232)
+        } else {
+            keys
+        }
+    }
+
+    private var keys: some View {
         GeometryReader { geometry in
             let units = rows.map { $0.reduce(0) { $0 + $1.width } }.max() ?? 15
             let spacing: CGFloat = 4
@@ -151,11 +164,6 @@ struct ComputerKeyboard: View {
             // Mini vMac: Command is Alt, Control Ctrl.
             top = [esc] + function(Array(1...8)) + [Key(label: "Del", code: RetroKey.delete),
                                                    Key(label: "⌘", code: RetroKey.leftAlt, width: 1.3, sticky: true)]
-        case .appleII:
-            // AppleWin: Reset is End; the Open and Solid Apple keys are Alt.
-            top = [esc, Key(label: "RESET", code: RetroKey.end, width: 1.5),
-                   Key(label: "Open Apple", code: RetroKey.leftAlt, width: 1.6, sticky: true),
-                   Key(label: "Solid Apple", code: RetroKey.rightAlt, width: 1.6, sticky: true), Key(label: "Del", code: RetroKey.delete)]
         default:
             top = [esc] + function(Array(1...12))
         }

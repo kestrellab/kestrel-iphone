@@ -26,6 +26,13 @@ final class ComputerInput {
     private var frameKeys = [Bool](repeating: false, count: keyCount)
     /// Set by the core through the environment; called on the emulation thread only.
     var keyboardEvent: KeyboardEvent?
+    /// AppleWin takes the typed character from the event, and reads a letter with Shift as a small one: the app works out
+    /// the symbols and CAPS LOCK for it. Set before the game starts.
+    var typesForAppleII = false
+    private var capsLockDown = true
+
+    /// The Apple II's CAPS LOCK, which starts down: early software reads capitals only.
+    var capsLock: Bool { lock.withLock { capsLockDown } }
 
     /// Mouse movement waiting for the next frame, in mouse units.
     private var moveX: Float = 0
@@ -44,6 +51,7 @@ final class ComputerInput {
         lock.withLock {
             guard held[Int(code)] != down else { return }
             held[Int(code)] = down
+            if down, code == RetroKey.capsLock { capsLockDown.toggle() }
             pending.append((code, down))
         }
     }
@@ -114,6 +122,16 @@ final class ComputerInput {
             return changes
         }
         guard let keyboardEvent, !events.isEmpty else { return }
+        if typesForAppleII {
+            let shift = shiftHeld, capitals = capsLock || shift
+            for event in events {
+                var mods = modifiers
+                if event.code >= 97 && event.code <= 122 { mods = capitals ? mods & ~0x01 : mods | 0x01 }
+                let typed = Self.character(event.code, shifted: shift)
+                keyboardEvent(event.down, event.code, shift ? Self.shiftedSymbols[typed] ?? typed : typed, mods)
+            }
+            return
+        }
         for event in events {
             keyboardEvent(event.down, event.code, Self.character(event.code, shifted: shiftHeld), modifiers)
         }
@@ -153,6 +171,12 @@ final class ComputerInput {
         if shifted, code >= 97 && code <= 122 { return code - 32 }
         return code
     }
+
+    /// What Shift types on the Apple IIe's symbol keys (the US layout).
+    private static let shiftedSymbols: [UInt32: UInt32] = {
+        let plain = Array("1234567890-=[]\\;',./`".utf8), shifted = Array("!@#$%^&*()_+{}|:\"<>?~".utf8)
+        return Dictionary(uniqueKeysWithValues: zip(plain, shifted).map { (UInt32($0), UInt32($1)) })
+    }()
 
     // MARK: Hardware keyboard
 

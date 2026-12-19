@@ -390,3 +390,27 @@ fragment float4 screenEffectArcadeTube(ScreenEffectVertex in [[stage_in]],
     if (u.flags.y > 0.5) colour = pow(saturate(colour), 1.0 / 2.2);
     return float4(colour, 1.0);
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Curved glass: Arcade Tube's curve alone, for a skin that draws its own tube around the picture. Frame pixels stay
+// sharp: only the screen pixels on a border between two of them are blended.
+
+fragment float4 screenEffectCurvedGlass(ScreenEffectVertex in [[stage_in]],
+                                        texture2d<float> frame [[texture(0)]],
+                                        constant ScreenEffectUniforms &u [[buffer(0)]]) {
+    float2 uv = tubeWarp(in.uv);
+    // Black beyond the curved edge, with a one-pixel fade.
+    float2 beyond = (abs(uv - 0.5) - 0.5) * u.outputSize;
+    float visible = saturate(0.5 - max(beyond.x, beyond.y));
+    if (visible <= 0.0) return float4(0.0, 0.0, 0.0, 1.0);
+
+    float2 position = uv * u.sourceSize;
+    float2 scale = max(u.outputSize / u.sourceSize, float2(1.0));
+    float2 cell = floor(position);
+    float2 offset = position - cell - 0.5;
+    float2 level = 0.5 - 0.5 / scale;
+    float2 pixel = cell + 0.5 + (offset - clamp(offset, -level, level)) * scale;
+    pixel = clamp(pixel, float2(0.5), u.sourceSize - 0.5);
+    float3 colour = frame.sample(linearClamp, (u.sourceOrigin + pixel) / u.textureSize).rgb;
+    return float4(colour * visible, 1.0);
+}

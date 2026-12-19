@@ -9,6 +9,8 @@ import Foundation
 /// Pocket Green, Soft Panel and Arcade Tube each suit only some consoles (`suits`); anywhere else they draw as None.
 enum ScreenEffect: String, Codable, CaseIterable, Identifiable {
     case none, lcd, crt, scanlines, pocketGreen, softPanel, arcadeTube
+    /// Only the curve of a tube, for a skin that draws the glass around it (`AppleIIMonitor`). Never offered as a choice.
+    case curvedGlass
 
     var id: Self { self }
 
@@ -21,6 +23,7 @@ enum ScreenEffect: String, Codable, CaseIterable, Identifiable {
         case .pocketGreen: "Pocket Green"
         case .softPanel: "Soft Panel"
         case .arcadeTube: "Arcade Tube"
+        case .curvedGlass: "Curved glass"
         }
     }
 
@@ -34,6 +37,7 @@ enum ScreenEffect: String, Codable, CaseIterable, Identifiable {
         case .pocketGreen: "Four shades of pea green on a dotted screen, like the first pocket handhelds."
         case .softPanel: "A gently blurred, slightly washed-out handheld panel with a faint pixel grid."
         case .arcadeTube: "A cabinet monitor: a stronger curve, rounded dark corners, bold scanlines and a stripe mask."
+        case .curvedGlass: "The curve of a tube and nothing else."
         }
     }
 
@@ -46,6 +50,7 @@ enum ScreenEffect: String, Codable, CaseIterable, Identifiable {
         case .softPanel: return Self.handhelds.contains(system)
         case .arcadeTube: return Self.tvConsoles.contains(system)
         case .none, .lcd, .crt, .scanlines: return true
+        case .curvedGlass: return false
         }
     }
 
@@ -106,14 +111,14 @@ enum ScreenEffect: String, Codable, CaseIterable, Identifiable {
         case .pocketGreen: return SIMD4(0.35, 0, 0, 0)
         case .softPanel: return SIMD4(0.22, 0.12, unlit, 0)
         case .arcadeTube: return SIMD4(1.55, 0, 0, 0)
-        case .scanlines, .none: return .zero
+        case .scanlines, .none, .curvedGlass: return .zero
         }
     }
 
     /// The code `texel_hw_set_screen_effect` takes.
     var hardwareCode: Int32 {
         switch self {
-        case .none: 0
+        case .none, .curvedGlass: 0
         case .lcd: 1
         case .crt: 2
         case .scanlines: 3

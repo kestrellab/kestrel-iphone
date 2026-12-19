@@ -7,6 +7,6 @@ out=${1:-all}
 [ "$out" = all ] && out=Cores/keyboard-preview.xcframework
 mkdir -p "$out"
 bin=$(mktemp -d)
-xcrun swiftc -swift-version 5 Tools/keyboard-test/main.swift Texel/Skins/AppleIIKeyboard.swift Texel/Skins/KeyClack.swift \
+xcrun swiftc -O -swift-version 5 Tools/keyboard-test/main.swift Tools/keyboard-test/film.swift Texel/Skins/AppleIIKeyboard.swift Texel/Skins/KeyClack.swift \
   Texel/Emulation/ComputerInput.swift -o "$bin/test"
 "$bin/test" "$out"

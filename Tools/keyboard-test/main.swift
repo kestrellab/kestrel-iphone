@@ -14,6 +14,13 @@ enum PadHaptics {
     static func release() {}
 }
 
+if CommandLine.arguments.count == 6, CommandLine.arguments[2] == "film" {
+    let numbers = CommandLine.arguments[3...].compactMap { Int($0) }
+    MainActor.assumeIsolated {
+        film(folder: URL(fileURLWithPath: CommandLine.arguments[1]), slow: Double(numbers[0]), part: numbers[1], of: numbers[2])
+    }
+}
+
 var failures = 0
 func check(_ ok: Bool, _ what: String) {
     print(ok ? "ok   \(what)" : "FAIL \(what)")
@@ -62,14 +69,54 @@ check(AppleIIKeyboard.rows.allSatisfy { abs($0.reduce(0) { $0 + $1.width } - 14.
 let codes = AppleIIKeyboard.rows.flatMap { $0.map(\.code) }
 check(Set(codes).count == codes.count, "no key twice")
 
+// Every point of the keys belongs to exactly one key, and each legend sits inside its own key's touch area.
+for size in [CGSize(width: 376, height: 208), CGSize(width: 349, height: 180), CGSize(width: 848, height: 130), CGSize(width: 808, height: 290)] {
+    let view = AppleIIPerspective(width: size.width, height: size.height)
+    var areas: [Path] = []
+    var inside = true
+    for (row, keys) in AppleIIKeyboard.rows.enumerated() {
+        var column: CGFloat = 0
+        for key in keys {
+            let mould = view.mould(column: column, span: key.width, row: CGFloat(row))
+            let area = Path { $0.addLines(mould.cell); $0.closeSubpath() }
+            inside = inside && area.contains(CGPoint(x: mould.face.midX, y: mould.face.midY))
+            areas.append(area.offsetBy(dx: mould.origin.x, dy: mould.origin.y))
+            column += key.width
+        }
+    }
+    var missed = 0, doubled = 0
+    for row in 0..<50 {
+        for column in 0..<145 {
+            let spot = view.point(CGFloat(column) / 10 + 0.053, CGFloat(row) / 10 + 0.053, lift: min(10, size.height / 5 * 0.17) * 0.5)
+            let hits = areas.filter { $0.contains(spot) }.count
+            if hits == 0 { missed += 1 }
+            if hits > 1 { doubled += 1 }
+        }
+    }
+    check(inside && missed == 0 && doubled == 0, "touch areas at \(Int(size.width))x\(Int(size.height)): \(missed) missed, \(doubled) doubled")
+}
+
+// The glass shows the whole bent picture, corners included.
+for (width, height) in [(402.0, 840.0), (375.0, 667.0), (874.0, 402.0), (834.0, 1194.0), (1194.0, 834.0), (1032.0, 1376.0), (1376.0, 1032.0)] {
+    for shape in [4.0 / 3, 560.0 / 384] {
+        let area = AppleIIPlayArea(size: CGSize(width: width, height: height), landscape: width > height, aspect: shape, input: input) { _ in EmptyView() }
+        let (inside, margin) = (area.pictureSize, area.frame.margin)
+        let glass = AppleIITube.outline(CGRect(x: 0, y: 0, width: inside.width + margin * 2, height: inside.height + margin * 2))
+        let corner = AppleIITube.seen(CGPoint(x: 1, y: 1))
+        let spot = CGPoint(x: margin + (corner.x + 1) / 2 * inside.width - 0.5, y: margin + (corner.y + 1) / 2 * inside.height - 0.5)
+        check(glass.contains(spot), "the picture's corner shows at \(Int(width))x\(Int(height)), shape \(String(format: "%.2f", shape))")
+    }
+}
+
 // MARK: The sounds
 
 let folder = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ".")
-var track = [Float](repeating: 0, count: Int(KeyClack.sampleRate * 2.4))
+KeyClack.file = URL(fileURLWithPath: "Texel/Resources/KeyClack.wav")
+var track = [Float](repeating: 0, count: Int(KeyClack.sampleRate * 2.6))
 for (index, wide) in [false, false, false, true, false, false, false, true].enumerated() {
     for (down, at) in [(true, 0.1 + 0.27 * Double(index)), (false, 0.19 + 0.27 * Double(index))] {
-        let sound = KeyClack.samples(pitch: index * 2 % 5, down: down, wide: wide)
-        check(sound.allSatisfy { $0.isFinite && abs($0) <= 0.5 } && abs(sound.last!) < 0.01, "sound \(index) \(down ? "down" : "up")")
+        let sound = KeyClack.samples(pitch: index * 2 % KeyClack.pitches, down: down, wide: wide)
+        check(sound.count == 5733 && sound.contains { abs($0) > 0.1 } && sound.allSatisfy { $0.isFinite && abs($0) <= 0.9 } && abs(sound.last!) < 0.01, "sound \(index) \(down ? "down" : "up")")
         for (offset, sample) in sound.enumerated() { track[Int(at * KeyClack.sampleRate) + offset] += sample }
     }
 }
@@ -86,28 +133,9 @@ do {
 
 // MARK: The pictures
 
-struct SampleScreen: View {
-    let size: CGSize
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("]LIST").padding(.top, 12)
-            Text("10  PRINT \"KESTREL LAB\"")
-            Text("20  GOTO 10")
-            Text("]RUN")
-            Spacer()
-            Text("]\u{2588}").padding(.bottom, 12)
-        }
-        .font(.system(size: size.height / 16, weight: .bold, design: .monospaced))
-        .foregroundStyle(Color(hex: 0x5CFF7A))
-        .padding(.horizontal, 16)
-        .frame(width: size.width, height: size.height, alignment: .leading)
-        .background(Color.black)
-    }
-}
-
-@MainActor func draw(_ name: String, _ view: some View) {
+@MainActor func draw(_ name: String, scale: CGFloat = 2, _ view: some View) {
     let renderer = ImageRenderer(content: view)
-    renderer.scale = 2
+    renderer.scale = scale
     guard let image = renderer.cgImage, let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
         check(false, "picture \(name)")
         return
@@ -120,13 +148,15 @@ MainActor.assumeIsolated {
     for (name, width, height) in [("iphone", 402.0, 840.0), ("iphone-small", 375.0, 667.0), ("iphone-sideways", 874.0, 402.0),
                                   ("ipad", 834.0, 1194.0), ("ipad-sideways", 1194.0, 834.0)] {
         let size = CGSize(width: width, height: height)
-        draw(name, AppleIIPlayArea(size: size, landscape: width > height, aspect: 4.0 / 3, input: input) { SampleScreen(size: $0) })
+        let inside = AppleIIPlayArea(size: size, landscape: width > height, aspect: 4.0 / 3, input: input) { _ in EmptyView() }.pictureSize
+        let screen = bent(SampleScreen(size: inside), scale: 2)
+        draw(name, AppleIIPlayArea(size: size, landscape: width > height, aspect: 4.0 / 3, input: input) { _ in screen.resizable() })
     }
-    draw("keys", HStack(spacing: 8) {
+    draw("keys", scale: 5, HStack(spacing: 8) {
         ForEach(0..<3, id: \.self) { state in
             HStack(spacing: 0) {
-                AppleIIKeyFace(legend: "A", shifted: nil, down: state == 1, locked: state == 2).frame(width: 50, height: 54)
-                AppleIIKeyFace(legend: "1", shifted: "!", down: state == 1, locked: state == 2).frame(width: 50, height: 54)
+                AppleIIKeyFace(legend: "A", shifted: nil, depth: [0, 1, 0.7][state], locked: state == 2, mould: .single(CGSize(width: 50, height: 54)))
+                AppleIIKeyFace(legend: "1", shifted: "!", depth: [0, 1, 0.7][state], locked: state == 2, mould: .single(CGSize(width: 50, height: 54)))
             }
         }
     }.padding(12).background(AppleIIColor.well))

@@ -48,8 +48,8 @@ struct KeyScript {
         var track = [Float](repeating: 0, count: Int(length * KeyClack.sampleRate))
         for sound in sounds {
             let start = Int(sound.at * slow * KeyClack.sampleRate)
-            for (offset, sample) in KeyClack.samples(pitch: Int(sound.key) % 5, down: sound.down, wide: Self.wide.contains(sound.key)).enumerated()
-            where start + offset < track.count { track[start + offset] += sample }
+            for (offset, sample) in KeyClack.samples(pitch: Int(sound.key) % KeyClack.pitches, down: sound.down, wide: Self.wide.contains(sound.key)).enumerated()
+            where start + offset < track.count { track[start + offset] += sample * KeyClack.level }
         }
         return track
     }

@@ -4,12 +4,17 @@ import UIKit
 #endif
 
 /// The clack of an old computer's keys: a sharp one going down and a lighter one coming up, each key at a slightly
-/// different pitch and the wide ones deeper. The sounds are worked out here, so there are no recordings to ship. They
+/// different pitch and the wide ones deeper. The sounds are in KeyClack.wav, made by Tools/keyboard-test/keys.py. They
 /// follow the silent switch, like the game's own sound, and play on a queue of their own so typing never waits for them.
 final class KeyClack {
     static let shared = KeyClack()
     static let preference = "keyboard.clack"
     static let sampleRate = 44_100.0
+    static let pitches = 7
+    /// Below the game's own sound.
+    static let level: Float = 0.65
+    /// The sounds' file. The Mac test sets its own place for it.
+    static var file = Bundle.main.url(forResource: "KeyClack", withExtension: "wav")
 
     private let queue = DispatchQueue(label: "kestrel.keyclack", qos: .userInteractive)
     private var engine: AVAudioEngine?
@@ -42,7 +47,7 @@ final class KeyClack {
                 return voice
             }
             if buffers.isEmpty {
-                for pitch in 0..<5 {
+                for pitch in 0..<Self.pitches {
                     for down in [true, false] {
                         for wide in [true, false] {
                             buffers[Self.name(pitch, down, wide)] = buffer(Self.samples(pitch: pitch, down: down, wide: wide))
@@ -69,12 +74,13 @@ final class KeyClack {
     func play(down: Bool, key: UInt32, wide: Bool) {
         guard Self.enabled else { return }
         queue.async { [self] in
-            guard let engine, !voices.isEmpty, let sound = buffers[Self.name(Int(key) % 5, down, wide)] else { return }
+            guard let engine, !voices.isEmpty, let sound = buffers[Self.name(Int(key) % Self.pitches, down, wide)] else { return }
             // Headphones plugged in, a phone call or the app's return from the background stop the engine.
             if !engine.isRunning { try? engine.start() }
             guard engine.isRunning else { return }
             let voice = voices[next]
             next = (next + 1) % voices.count
+            voice.volume = Self.level * Float.random(in: 0.82...1) // No two presses are quite the same.
             voice.scheduleBuffer(sound, at: nil, options: .interrupts)
             if !voice.isPlaying { voice.play() }
         }
@@ -83,44 +89,25 @@ final class KeyClack {
     private static func name(_ pitch: Int, _ down: Bool, _ wide: Bool) -> String { "\(pitch)\(down)\(wide)" }
 
     private func buffer(_ samples: [Float]) -> AVAudioPCMBuffer? {
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
+        guard !samples.isEmpty, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
               let data = buffer.floatChannelData else { return nil }
         for (index, sample) in samples.enumerated() { data[0][index] = sample }
         buffer.frameLength = AVAudioFrameCount(samples.count)
         return buffer
     }
 
-    /// One sound: the switch's snap, then the key striking its plate, with the hollow case ringing a little under both.
+    /// Every sound one after another: for each of the seven keys, down and then up, each narrow and then wide.
+    private static let recording: [Float] = {
+        guard let url = file, let audio = try? AVAudioFile(forReading: url),
+              let buffer = AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: AVAudioFrameCount(audio.length)),
+              (try? audio.read(into: buffer)) != nil, let data = buffer.floatChannelData else { return [] }
+        return Array(UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength)))
+    }()
+
+    /// One sound, or nothing when the file is missing.
     static func samples(pitch: Int, down: Bool, wide: Bool) -> [Float] {
-        let length = Int(sampleRate * (down ? 0.09 : 0.06))
-        let tune = (0.92 + 0.04 * Double(pitch)) * (wide ? 0.74 : 1) * (down ? 1 : 1.3)
-        let strike = down ? 0.006 : 0.002 // Seconds from the snap to the strike.
-        var seed = UInt64(pitch * 4 + (down ? 2 : 0) + (wide ? 1 : 0)) &* 0x9E37_79B9_7F4A_7C15 &+ 1
-        // A resonant band of the noise, around 2.6 kHz: the plastic.
-        let f = 2 * sin(Double.pi * 2600 * tune / sampleRate)
-        var low = 0.0, band = 0.0
-        var out = [Double](repeating: 0, count: length)
-        for index in 0..<length {
-            let t = Double(index) / sampleRate
-            seed ^= seed << 13
-            seed ^= seed >> 7
-            seed ^= seed << 17
-            let noise = Double(seed >> 11) / Double(1 << 53) * 2 - 1
-            low += f * band
-            band += f * (noise - low - 0.45 * band)
-            var value = 0.55 * noise * exp(-t / 0.0009)
-            let s = t - strike
-            if s >= 0 {
-                let turn = 2 * Double.pi * tune * s
-                value += 0.75 * band * exp(-s / 0.006)
-                value += 0.38 * sin(1180 * turn) * exp(-s / 0.007)
-                value += 0.42 * sin(430 * turn) * exp(-s / 0.013)
-                if down { value += (wide ? 0.5 : 0.3) * sin(170 * turn) * exp(-s / 0.022) }
-            }
-            out[index] = value * min(1, Double(length - index) / 300) // Ends at silence.
-        }
-        let peak = out.map { abs($0) }.max() ?? 1
-        let level = down ? 0.42 : 0.2
-        return out.map { Float($0 / max(peak, 0.001) * level) }
+        let length = recording.count / (pitches * 4)
+        let start = (pitch * 4 + (down ? 0 : 2) + (wide ? 1 : 0)) * length
+        return Array(recording[start..<start + length])
     }
 }

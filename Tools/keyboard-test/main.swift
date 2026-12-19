@@ -111,11 +111,12 @@ for (width, height) in [(402.0, 840.0), (375.0, 667.0), (874.0, 402.0), (834.0, 
 // MARK: The sounds
 
 let folder = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ".")
-var track = [Float](repeating: 0, count: Int(KeyClack.sampleRate * 2.4))
+KeyClack.file = URL(fileURLWithPath: "Texel/Resources/KeyClack.wav")
+var track = [Float](repeating: 0, count: Int(KeyClack.sampleRate * 2.6))
 for (index, wide) in [false, false, false, true, false, false, false, true].enumerated() {
     for (down, at) in [(true, 0.1 + 0.27 * Double(index)), (false, 0.19 + 0.27 * Double(index))] {
-        let sound = KeyClack.samples(pitch: index * 2 % 5, down: down, wide: wide)
-        check(sound.allSatisfy { $0.isFinite && abs($0) <= 0.5 } && abs(sound.last!) < 0.01, "sound \(index) \(down ? "down" : "up")")
+        let sound = KeyClack.samples(pitch: index * 2 % KeyClack.pitches, down: down, wide: wide)
+        check(sound.count == 5733 && sound.contains { abs($0) > 0.1 } && sound.allSatisfy { $0.isFinite && abs($0) <= 0.9 } && abs(sound.last!) < 0.01, "sound \(index) \(down ? "down" : "up")")
         for (offset, sample) in sound.enumerated() { track[Int(at * KeyClack.sampleRate) + offset] += sample }
     }
 }

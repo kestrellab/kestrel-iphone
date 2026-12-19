@@ -1,0 +1,23 @@
+name: KeyPress
+options: {deploymentTarget: {iOS: "18.0"}, bundleIdPrefix: lab.kestrel}
+settings: {SWIFT_VERSION: "5.0", CODE_SIGNING_ALLOWED: "NO", GENERATE_INFOPLIST_FILE: "YES"}
+targets:
+  KeyPress:
+    type: application
+    platform: iOS
+    settings: {INFOPLIST_KEY_UILaunchScreen_Generation: "YES", PRODUCT_BUNDLE_IDENTIFIER: lab.kestrel.keypress}
+    sources:
+      - App.swift
+      - ../../Texel/Skins/AppleIIKeyboard.swift
+      - ../../Texel/Skins/KeyClack.swift
+      - ../../Texel/Emulation/ComputerInput.swift
+      - ../../Texel/Resources/KeyClack.wav
+  KeyPressUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Taps.swift]
+    dependencies: [target: KeyPress]
+schemes:
+  KeyPress:
+    build: {targets: {KeyPress: all, KeyPressUITests: [test]}}
+    test: {targets: [KeyPressUITests]}

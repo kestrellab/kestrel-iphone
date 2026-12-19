@@ -733,15 +733,14 @@ struct AppleIIKeycap: View {
     /// Resets itself when the system takes the touch away, so a key can't stay stuck.
     @GestureState private var touched = false
     @State private var down = false
-    /// The key looks pressed: for a moment longer than a quick tap, whose movement the finger hides.
+    /// The key looks pressed: until a moment after the finger lifts, which would hide it coming up.
     @State private var sunk = false
     @State private var presses = 0
-    @State private var pressedAt = Date.distantPast
 
     /// Seconds a key takes to go down. It counts as pressed from the first moment.
     static let strike = 0.04
-    /// The shortest time a key looks pressed. The game hears about the release at once.
-    private static let shownFor = 0.14
+    /// Seconds from the finger lifting to the key coming up. The game hears about the release at once.
+    static let linger = 0.1
     private static let spring = Animation.spring(duration: 0.26, bounce: 0.35)
 
     var body: some View {
@@ -772,11 +771,10 @@ struct AppleIIKeycap: View {
         send(now)
         if now {
             presses += 1
-            pressedAt = Date()
             withAnimation(.easeOut(duration: Self.strike)) { sunk = true }
         } else {
             let press = presses
-            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, Self.shownFor - Date().timeIntervalSince(pressedAt))) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.linger) {
                 guard !down, presses == press else { return }
                 withAnimation(Self.spring) { sunk = false }
             }

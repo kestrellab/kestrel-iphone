@@ -15,6 +15,8 @@ final class Taps: XCTestCase {
         j.press(forDuration: 0.8)
         usleep(500_000)
         space.tap()
+        let word = ["H", "E", "L", "L", "O"].map(key)
+        for letter in word { letter.tap() }
         sleep(1)
     }
 }

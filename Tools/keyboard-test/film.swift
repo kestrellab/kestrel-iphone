@@ -57,26 +57,21 @@ struct KeyScript {
 
 private func code(_ character: Character) -> UInt32 { UInt32(Character(character.lowercased()).asciiValue!) }
 
-/// Types a two-word program at a brisk pace and runs it.
+/// Two commands to the adventure on the screen, with the story's answers.
 func typingScript() -> KeyScript {
     var script = KeyScript()
     script.clock = 0.6
-    func plain(_ text: String) {
-        for character in text { script.tap(code(character), next: character == " " ? 0.24 : 0.2, types: String(character)) }
+    let steps = [0.19, 0.17, 0.21, 0.18, 0.2, 0.16]
+    var count = 0
+    func line(_ text: String, pause: Double, answer: String) {
+        for character in text {
+            script.tap(code(character), next: character == " " ? 0.23 : steps[count % 6], types: String(character))
+            count += 1
+        }
+        script.tap(RetroKey.returnKey, next: pause, types: "\n" + answer + "\n>")
     }
-    func quote() {
-        script.tap(RetroKey.leftShift, next: 0.3, rest: 0.7)
-        let typed = script.clock
-        script.tap(39, types: "\"")
-        script.moves.append(.init(key: RetroKey.leftShift, at: typed + 0.15, to: 0, press: false))
-    }
-    plain("10 PRINT ")
-    quote()
-    plain("HELLO")
-    quote()
-    script.tap(RetroKey.returnKey, next: 0.55, types: "\n]")
-    plain("RUN")
-    script.tap(RetroKey.returnKey, next: 1.1, types: "\nHELLO\n]")
+    line("GO NORTH", pause: 1.0, answer: "YOU SAIL ACROSS. THE GATE IS SHUT.")
+    line("OPEN GATE", pause: 1.1, answer: "IT IS LOCKED. SOMETHING GROWLS.")
     return script
 }
 
@@ -120,18 +115,52 @@ func closeScript() -> KeyScript {
     return Image(decorative: to.makeImage()!, scale: scale)
 }
 
-private struct FilmScreen: View {
+/// A made-up adventure on the Apple II's screen: a picture of 280 by 160 dots (scene.png, drawn for this) over four lines
+/// of text, 40 letters wide.
+enum SampleGame {
+    static let opening = "YOU STAND BY A MOONLIT LAKE. A CASTLE\nGUARDS THE FAR SHORE. A BOAT WAITS.\n>"
+
+    /// Five dots by seven, a number for each row.
+    private static let letters: [Character: [UInt8]] = [
+        "A": [14, 17, 17, 31, 17, 17, 17], "B": [30, 17, 17, 30, 17, 17, 30], "C": [14, 17, 16, 16, 16, 17, 14],
+        "D": [30, 17, 17, 17, 17, 17, 30], "E": [31, 16, 16, 30, 16, 16, 31], "F": [31, 16, 16, 30, 16, 16, 16],
+        "G": [15, 16, 16, 19, 17, 17, 15], "H": [17, 17, 17, 31, 17, 17, 17], "I": [14, 4, 4, 4, 4, 4, 14],
+        "J": [1, 1, 1, 1, 1, 17, 14], "K": [17, 18, 20, 24, 20, 18, 17], "L": [16, 16, 16, 16, 16, 16, 31],
+        "M": [17, 27, 21, 21, 17, 17, 17], "N": [17, 17, 25, 21, 19, 17, 17], "O": [14, 17, 17, 17, 17, 17, 14],
+        "P": [30, 17, 17, 30, 16, 16, 16], "Q": [14, 17, 17, 17, 21, 18, 13], "R": [30, 17, 17, 30, 20, 18, 17],
+        "S": [14, 17, 16, 14, 1, 17, 14], "T": [31, 4, 4, 4, 4, 4, 4], "U": [17, 17, 17, 17, 17, 17, 14],
+        "V": [17, 17, 17, 17, 17, 10, 4], "W": [17, 17, 17, 21, 21, 27, 17], "X": [17, 17, 10, 4, 10, 17, 17],
+        "Y": [17, 17, 10, 4, 4, 4, 4], "Z": [31, 1, 2, 4, 8, 16, 31], ".": [0, 0, 0, 0, 0, 0, 4], ">": [8, 4, 2, 1, 2, 4, 8],
+        "\u{2588}": [31, 31, 31, 31, 31, 31, 31],
+    ]
+    private static let scene: CGImage = NSBitmapImageRep(data: try! Data(contentsOf: URL(fileURLWithPath: "Tools/keyboard-test/scene.png")))!.cgImage!
+
+    static func screen(_ text: String) -> CGImage {
+        let context = CGContext(data: nil, width: 280, height: 192, bitsPerComponent: 8, bytesPerRow: 280 * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 280, height: 192))
+        context.draw(scene, in: CGRect(x: 0, y: 32, width: 280, height: 160))
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        for (row, line) in (text + "\u{2588}").split(separator: "\n", omittingEmptySubsequences: false).suffix(4).enumerated() {
+            for (column, letter) in line.prefix(40).enumerated() {
+                for (y, bits) in (letters[letter] ?? []).enumerated() {
+                    for x in 0..<5 where bits & (16 >> x) != 0 {
+                        context.fill(CGRect(x: column * 7 + 1 + x, y: 31 - row * 8 - y, width: 1, height: 1))
+                    }
+                }
+            }
+        }
+        return context.makeImage()!
+    }
+}
+
+struct SampleScreen: View {
     let size: CGSize
-    let text: String
+    var text = SampleGame.opening
 
     var body: some View {
-        Text(verbatim: text + "\u{2588}")
-            .font(.system(size: size.height / 16, weight: .bold, design: .monospaced))
-            .lineSpacing(5)
-            .foregroundStyle(Color(hex: 0x5CFF7A))
-            .padding(16)
-            .frame(width: size.width, height: size.height, alignment: .topLeading)
-            .background(Color.black)
+        Image(decorative: SampleGame.screen(text), scale: 1).resizable().interpolation(.none).frame(width: size.width, height: size.height)
     }
 }
 
@@ -179,10 +208,10 @@ private struct FilmScreen: View {
         autoreleasepool {
             let time = Double(frame) / 60 / slow
             let demo = script.demo(at: time)
-            let text = "]" + script.text.filter { $0.at <= time }.map(\.what).joined()
+            let text = SampleGame.opening + script.text.filter { $0.at <= time }.map(\.what).joined()
             // Nothing moved: the same picture again.
             if last == nil || last!.demo != demo || last!.text != text {
-                if shown?.text != text { shown = (text, bent(FilmScreen(size: inside, text: text), scale: 2)) }
+                if shown?.text != text { shown = (text, bent(SampleScreen(size: inside, text: text), scale: 2)) }
                 let screen = shown!.image
                 let skin = AppleIIPlayArea(size: size, landscape: false, aspect: 4.0 / 3, input: input) { _ in screen.resizable() }
                     .environment(\.appleIIDemo, demo)

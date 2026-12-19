@@ -132,25 +132,6 @@ do {
 
 // MARK: The pictures
 
-struct SampleScreen: View {
-    let size: CGSize
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("]LIST").padding(.top, 12)
-            Text("10  PRINT \"KESTREL LAB\"")
-            Text("20  GOTO 10")
-            Text("]RUN")
-            Spacer()
-            Text("]\u{2588}").padding(.bottom, 12)
-        }
-        .font(.system(size: size.height / 16, weight: .bold, design: .monospaced))
-        .foregroundStyle(Color(hex: 0x5CFF7A))
-        .padding(.horizontal, 16)
-        .frame(width: size.width, height: size.height, alignment: .leading)
-        .background(Color.black)
-    }
-}
-
 @MainActor func draw(_ name: String, scale: CGFloat = 2, _ view: some View) {
     let renderer = ImageRenderer(content: view)
     renderer.scale = scale

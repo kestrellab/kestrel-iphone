@@ -508,10 +508,26 @@ final class EmulatorSession {
     /// The layer frames are drawn into. Set by the screen view.
     // Retain the last software image on the main thread when a display scene is replaced mid-pause.
     @ObservationIgnored private(set) var presentedSoftwareFrame: CGImage?
-    @ObservationIgnored weak var tvDisplayLayer: CALayer?
-    @ObservationIgnored weak var displayLayer: CALayer?
+    @ObservationIgnored private(set) weak var tvDisplayLayer: CALayer?
+    @ObservationIgnored private(set) weak var displayLayer: CALayer?
     /// A DS skin can place each half of the same emulated frame on a separate surface.
-    @ObservationIgnored weak var secondaryDisplayLayer: CALayer?
+    @ObservationIgnored private(set) weak var secondaryDisplayLayer: CALayer?
+
+    /// The game's frames go to `view` from now on, unless a newer one on screen has them (`PictureSurfaceView`).
+    func sendFrames(to view: GameSurfaceView, as role: PictureSurfaceView.Role) {
+        let current = switch role { case .main: displayLayer; case .second: secondaryDisplayLayer; case .tv: tvDisplayLayer }
+        guard current !== view.layer, view.takesOver(from: current, as: role) else { return }
+        switch role {
+        case .main: displayLayer = view.layer
+        case .second: secondaryDisplayLayer = view.layer
+        case .tv: tvDisplayLayer = view.layer
+        }
+        // A paused game makes no new frame: show the last one.
+        if view.hardwareLayer == nil, view.layer.contents == nil, let frame = presentedSoftwareFrame {
+            GameSurfaceView.show(frame, on: view.layer)
+        }
+    }
+
     /// The Metal layer a hardware-rendered core presents into. Nil for software cores. The screen view hosts it.
     private(set) var hardwareLayer: CAMetalLayer?
     /// TV mode, 3DS: a second Metal layer for the phone. The TV shows one screen through `hardwareLayer`, the phone the

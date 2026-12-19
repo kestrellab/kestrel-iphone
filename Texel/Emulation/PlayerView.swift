@@ -64,8 +64,13 @@ private struct GameScreenSurface: UIViewRepresentable {
     }
 
     func updateUIView(_ view: GameSurfaceView, context: Context) {
-        if external { session.tvDisplayLayer = view.layer }
-        else if secondary { session.secondaryDisplayLayer = view.layer } else { session.displayLayer = view.layer }
+        // Now, and again once the view is on screen: a new layout's view takes over from the old one's then.
+        let takeOver = { [weak view, weak session, external, secondary] in
+            guard let view, let session else { return }
+            session.sendFrames(to: view, as: external ? .tv : secondary ? .second : .main)
+        }
+        view.cameOnScreen = takeOver
+        takeOver()
         view.layer.magnificationFilter = smoothPixels ? .linear : .nearest
         if view.layer.contentsRect != crop {
             view.layer.contentsRect = crop

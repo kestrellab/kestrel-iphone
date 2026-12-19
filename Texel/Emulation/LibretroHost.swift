@@ -657,7 +657,7 @@ enum LibretroHost {
 
 /// The view behind the game picture. For software cores its own layer shows the frames; for
 /// hardware-rendered cores it hosts the session's Metal layer and keeps it the right size.
-final class GameSurfaceView: UIView {
+final class GameSurfaceView: PictureSurfaceView {
     /// Set for cores with a touch screen: touches on the picture are reported to the core as a pointer.
     weak var pointerInput: GameInput? {
         didSet {

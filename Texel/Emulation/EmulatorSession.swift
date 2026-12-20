@@ -1188,6 +1188,7 @@ final class EmulatorSession {
                 // Azahar opens the game when the renderer comes up (context_reset), after retro_load_game returned
                 // true; a failure there would otherwise leave a black screen.
                 if let reason = core.azaharLoadError.flatMap(ThreeDSLoadProblem.fromCore) {
+                    texel_hw_notify_context_destroy()
                     core.unloadGame()
                     texel_hw_context_destroy()
                     core.deinitialize()
@@ -1425,7 +1426,9 @@ final class EmulatorSession {
             persistBatterySave()
             // PPSSPP deletes its graphics context in retro_unload_game. Let it release its
             // Vulkan resources while the frontend device and the core callback are still valid.
-            if usesHardwareRender && input.system == .psp { texel_hw_notify_context_destroy() }
+            // Azahar's unload shuts its System down but leaves the game marked loaded, so a context_destroy after it
+            // releases the renderer of a System already gone and crashes: it goes first, as in RetroArch.
+            if usesHardwareRender && (input.system == .psp || input.system == .n3ds) { texel_hw_notify_context_destroy() }
             if achievementsActive { RetroAchievements.shared.gameStopped(); achievementsActive = false }
             core.unloadGame()
             core.setPS2MetalLayer?(nil)

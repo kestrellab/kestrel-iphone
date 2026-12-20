@@ -9,6 +9,7 @@ targets:
     sources:
       - App.swift
       - ../../Texel/Skins/AppleIIKeyboard.swift
+      - ../../Texel/Skins/AppleIIKeyPad.swift
       - ../../Texel/Skins/KeyClack.swift
       - ../../Texel/Emulation/ComputerInput.swift
       - ../../Texel/Resources/KeyClack.wav

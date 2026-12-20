@@ -33,8 +33,8 @@ struct KeyScript {
                 let elapsed = (index + 1 < own.count ? own[index + 1].at : time) - move.at
                 let from = value
                 value = move.press
-                    ? from + (1 - from) * UnitCurve.easeOut.value(at: min(1, elapsed / AppleIIKeycap.strike))
-                    : from + Spring(duration: 0.16, bounce: 0.35).value(target: move.to - from, time: elapsed)
+                    ? from + (1 - from) * UnitCurve.easeOut.value(at: min(1, elapsed / AppleIIMotion.strike))
+                    : from + Spring(duration: AppleIIMotion.rise, bounce: AppleIIMotion.bounce).value(target: move.to - from, time: elapsed)
             }
             depths[key] = value
             if let last = own.last, !last.press, last.to > 0 { lit.insert(key) }

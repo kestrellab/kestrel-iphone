@@ -137,7 +137,7 @@ enum AppleIIGrain {
 }
 
 /// A picture tube's shape and the thickness of the monitor's parts around it.
-struct AppleIITube {
+struct AppleIITube: Equatable {
     /// The monitor's top seen from above, its front's rim, the wider rim under the tube, the walls going in, the black
     /// border around the picture, and the panel beside the tube.
     let roof, rim, chin, wall, margin, strip: CGFloat
@@ -164,9 +164,10 @@ struct AppleIITube {
     /// The glass's outline: a rounded rectangle, bulging like the picture on it. The corners are tight enough to show the
     /// picture's own corners, where a game may have text.
     static func outline(_ rect: CGRect) -> Path {
+        if let last, last.rect == rect { return last.path }
         let corner = 0.075 * min(rect.width, rect.height)
         let flat = Path(roundedRect: CGRect(x: 0, y: 0, width: rect.width, height: rect.height), cornerRadius: corner, style: .continuous)
-        return Path { path in
+        let path = Path { path in
             let steps = 240
             for step in 0..<steps {
                 // A point on the flat outline, then where it is seen.
@@ -178,30 +179,69 @@ struct AppleIITube {
             }
             path.closeSubpath()
         }
+        last = (rect, path)
+        return path
+    }
+
+    /// Working the outline out takes a while, and the same one is asked for again and again. Main thread only.
+    private static var last: (rect: CGRect, path: Path)?
+}
+
+extension View {
+    /// Draws the view once into a picture of its own. The game behind or above it changes 60 times a second, and the many
+    /// shades, blurs and grains of the plastic would be put together again each time.
+    @ViewBuilder func drawnOnce() -> some View {
+        #if canImport(UIKit)
+        drawingGroup()
+        #else
+        self
+        #endif
     }
 }
 
 /// The beige monitor: the top of its box, a front with a deep set-back frame, and a tube with curved glass over the game.
+/// The game's picture lies under the front, which has a hole the shape of the glass: nothing has to be cut out of it.
 struct AppleIIMonitor<Picture: View>: View {
     let tube: AppleIITube
     let inside: CGSize
     @ViewBuilder let picture: Picture
 
     var body: some View {
-        let size = CGSize(width: inside.width + tube.around.width, height: inside.height + tube.around.height)
-        let front = CGRect(x: 0, y: tube.roof, width: size.width, height: size.height - tube.roof)
-        let opening = CGRect(x: tube.rim, y: front.minY + tube.rim, width: front.width - tube.rim * 2 - tube.strip,
-                             height: front.height - tube.rim - tube.chin)
-        let back = CGRect(x: opening.minX + tube.wall, y: opening.minY + tube.wallAbove, width: opening.width - tube.wall * 2,
-                          height: opening.height - tube.wallAbove - tube.wallBelow)
+        let back = AppleIIMonitorFront(tube: tube, inside: inside).back
+        ZStack(alignment: .topLeading) {
+            Color.black.frame(width: back.width, height: back.height).offset(x: back.minX, y: back.minY)
+            picture.offset(x: back.minX + tube.margin, y: back.minY + tube.margin)
+            AppleIIMonitorFront(tube: tube, inside: inside).equatable().drawnOnce().allowsHitTesting(false)
+        }
+        .frame(width: inside.width + tube.around.width, height: inside.height + tube.around.height, alignment: .topLeading)
+    }
+}
+
+/// Everything of the monitor but the game.
+struct AppleIIMonitorFront: View, Equatable {
+    let tube: AppleIITube
+    let inside: CGSize
+
+    private var size: CGSize { CGSize(width: inside.width + tube.around.width, height: inside.height + tube.around.height) }
+    private var front: CGRect { CGRect(x: 0, y: tube.roof, width: size.width, height: size.height - tube.roof) }
+    private var opening: CGRect {
+        CGRect(x: tube.rim, y: front.minY + tube.rim, width: front.width - tube.rim * 2 - tube.strip, height: front.height - tube.rim - tube.chin)
+    }
+    /// The space the glass takes.
+    var back: CGRect {
+        CGRect(x: opening.minX + tube.wall, y: opening.minY + tube.wallAbove, width: opening.width - tube.wall * 2,
+               height: opening.height - tube.wallAbove - tube.wallBelow)
+    }
+
+    var body: some View {
         let glass = AppleIITube.outline(back)
         ZStack(alignment: .topLeading) {
-            box(size, front: front)
-            recess(opening, back: back, glass: glass)
-            picture
-                .offset(x: back.minX + tube.margin, y: back.minY + tube.margin)
-                .frame(width: size.width, height: size.height, alignment: .topLeading)
-                .clipShape(glass)
+            ZStack(alignment: .topLeading) {
+                box(size, front: front)
+                recess(opening, back: back, glass: glass)
+                glass.fill(.black).blendMode(.destinationOut)
+            }
+            .compositingGroup()
             shine(back, glass: glass)
             trim(front, opening: opening)
         }
@@ -256,9 +296,7 @@ struct AppleIIMonitor<Picture: View>: View {
             // The tube's rubber edge, and the dark glass.
             context.stroke(glass, with: .color(.white.opacity(0.25)), lineWidth: 5)
             context.stroke(glass, with: .color(Color(hex: 0x16130E)), lineWidth: 3.6)
-            context.fill(glass, with: .color(.black))
         }
-        .allowsHitTesting(false)
     }
 
     /// The room in the glass: a window's soft light, and darker edges where the glass turns away.
@@ -433,44 +471,70 @@ struct AppleIICase: View {
     var slim = false
 
     var body: some View {
-        let foot: CGFloat = slim ? 7 : 22
-        let deck = min(width - 12, 980)
-        let shortLid: CGFloat = slim ? 30 : min(110, max(44, height * 0.22))
-        // Five rows, and about half a row for the opening's far and near edges.
-        let room = (height - shortLid - foot - 14) / 5.55
-        // Keys keep a real key's proportions where there is height to spare; the lid takes most of the rest.
-        let keyHeight = min(60, max(24, room), max(30, (deck - 14) / 14.5 * 1.6))
-        let lid = shortLid + (slim ? 0 : max(0, room - keyHeight) * 5 * 0.7)
-        let view = AppleIIPerspective(width: deck - 14, height: keyHeight * 5)
-        // From the lid's parts down to the far row of keys: room for the opening's far edge.
-        let rise = max(12, 4 - view.point(0, Self.farEdge).y)
-        let near = height - lid - rise - view.height
+        let layout = AppleIICaseLayout(width: width, height: height, slim: slim)
         VStack(spacing: 0) {
             ZStack(alignment: .bottomTrailing) {
                 Color.clear
                 AppleIIResetKey(input: input).frame(width: slim ? 54 : 48, height: slim ? 22 : 28).padding(.bottom, 4)
             }
-            .overlay(alignment: .top) { badge.frame(height: slim ? lid : ledge(lid)).offset(y: slim ? 1 : (ledge(lid) > 60 ? 4 : 1)) }
-            .frame(width: deck * view.scale(above: view.height + rise) - 6, height: lid)
-            AppleIIKeyboard(input: input, width: view.width, keyHeight: keyHeight)
-                .padding(.top, rise)
-                .background { well(view).offset(y: rise) }
+            .frame(width: layout.lidWidth, height: layout.lid)
+            AppleIIKeyboard(input: input, width: layout.view.width, keyHeight: layout.keyHeight)
+                .padding(.top, layout.rise)
             Spacer(minLength: 0)
         }
         .frame(width: width, height: height, alignment: .top)
-        .background { shell(view, near: near, foot: foot, ledge: ledge(lid)) }
+        .background { AppleIICaseShell(layout: layout).equatable().drawnOnce() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("computer.keyboard")
     }
+}
 
-    private static let farEdge: CGFloat = -0.34
+/// Where the case's parts go.
+struct AppleIICaseLayout: Equatable {
+    let width: CGFloat
+    let height: CGFloat
+    let slim: Bool
 
+    var foot: CGFloat { slim ? 7 : 22 }
+    private var deck: CGFloat { min(width - 12, 980) }
+    private var shortLid: CGFloat { slim ? 30 : min(110, max(44, height * 0.22)) }
+    /// Five rows, and about half a row for the opening's far and near edges.
+    private var room: CGFloat { (height - shortLid - foot - 14) / 5.55 }
+    /// Keys keep a real key's proportions where there is height to spare; the lid takes most of the rest.
+    var keyHeight: CGFloat { min(60, max(24, room), max(30, (deck - 14) / 14.5 * 1.6)) }
+    var lid: CGFloat { shortLid + (slim ? 0 : max(0, room - keyHeight) * 5 * 0.7) }
+    var view: AppleIIPerspective { AppleIIPerspective(width: deck - 14, height: keyHeight * 5) }
+    /// From the lid's parts down to the far row of keys: room for the opening's far edge.
+    var rise: CGFloat { max(12, 4 - view.point(0, Self.farEdge).y) }
+    var near: CGFloat { height - lid - rise - view.height }
+    var lidWidth: CGFloat { deck * view.scale(above: view.height + rise) - 6 }
     /// Where the lid ends and the part with the keys begins.
-    private func ledge(_ lid: CGFloat) -> CGFloat { lid - 38 }
+    var ledge: CGFloat { lid - 38 }
+
+    static let farEdge: CGFloat = -0.34
+}
+
+/// The case without its keys.
+struct AppleIICaseShell: View, Equatable {
+    let layout: AppleIICaseLayout
+
+    private var width: CGFloat { layout.width }
+    private var height: CGFloat { layout.height }
+    private var slim: Bool { layout.slim }
+
+    var body: some View {
+        let view = layout.view, ledge = layout.ledge
+        ZStack(alignment: .top) {
+            shell(view, near: layout.near, foot: layout.foot, ledge: ledge)
+            badge.frame(height: slim ? layout.lid : ledge).offset(y: slim ? 1 : (ledge > 60 ? 4 : 1))
+            well(view).frame(width: view.width, height: view.height).offset(y: layout.lid + layout.rise)
+        }
+        .frame(width: width, height: height, alignment: .top)
+    }
 
     /// The opening the keys stand in, with a lip: its far edge is in shade and its near edge catches the light.
     private func well(_ view: AppleIIPerspective) -> some View {
-        let hole = AppleIIMould.rounded(view.quad(-0.22, AppleIIPerspective.units + 0.22, Self.farEdge, AppleIIPerspective.rows + 0.16), 8)
+        let hole = AppleIIMould.rounded(view.quad(-0.22, AppleIIPerspective.units + 0.22, AppleIICaseLayout.farEdge, AppleIIPerspective.rows + 0.16), 8)
         return ZStack {
             hole.stroke(LinearGradient(colors: [AppleIIColor.edge, AppleIIColor.caseMid, AppleIIColor.caseHigh],
                                        startPoint: .top, endPoint: .bottom), lineWidth: 5)
@@ -585,21 +649,9 @@ struct AppleIIKeyboard: View {
         var id: UInt32 { code }
     }
 
-    private struct Finger {
-        let since = Date()
-        let wasLatched: Bool
-        /// Another key was typed while this one was held.
-        var used = false
-    }
-
     let input: ComputerInput
     let width: CGFloat
     let keyHeight: CGFloat
-    /// Modifiers a tap left down.
-    @State private var latched: Set<UInt32> = []
-    /// Modifiers under a finger.
-    @State private var fingers: [UInt32: Finger] = [:]
-    @State private var capsLock = true
     @Environment(\.appleIIDemo) private var demo
 
     private static func letters(_ text: String) -> [Key] {
@@ -628,46 +680,84 @@ struct AppleIIKeyboard: View {
          Key(legend: "↓", code: RetroKey.down, name: "Down"), Key(legend: "↑", code: RetroKey.up, name: "Up")],
     ]
 
-    var body: some View {
-        // Every row is 14.5 keys wide. A nearer key covers the one behind it, and in a row the key closer to the middle
-        // covers the one beyond it.
-        let view = AppleIIPerspective(width: width, height: keyHeight * AppleIIPerspective.rows)
-        ZStack(alignment: .topLeading) {
-            ForEach(Self.rows.indices, id: \.self) { row in
-                ForEach(Self.rows[row].indices, id: \.self) { index in
-                    let key = Self.rows[row][index]
-                    let column = Self.rows[row][..<index].reduce(0) { $0 + $1.width }
-                    let mould = view.mould(column: column, span: key.width, row: CGFloat(row))
-                    AppleIIKeycap(legend: key.legend, shifted: key.shifted, name: key.name ?? key.legend,
-                                  locked: demo?.lit.contains(key.code) ?? (key.role == .lock ? capsLock : latched.contains(key.code)),
-                                  mould: mould, pose: demo.map { $0.depths[key.code] ?? 0 }) { down in
-                        press(key, down: down)
-                    }
-                    .offset(x: mould.origin.x, y: mould.origin.y)
-                    .zIndex(Double(row) * 20 - abs(Double(column + key.width / 2 - AppleIIPerspective.units / 2)))
-                }
-            }
-        }
-        .frame(width: width, height: view.height, alignment: .topLeading)
-        .onAppear {
-            capsLock = input.capsLock
-            KeyClack.shared.start()
-        }
-        .onDisappear {
-            for code in latched.union(fingers.keys) { input.setKey(code, down: false) }
-            latched.removeAll()
-            fingers.removeAll()
-            KeyClack.shared.stop()
-        }
+    /// A key and its place. Every row is 14.5 keys wide.
+    struct Place: Identifiable {
+        let key: Key
+        let mould: AppleIIMould
+        var id: UInt32 { key.code }
     }
 
-    private func press(_ key: Key, down: Bool) {
+    /// In the order they are drawn: a nearer key covers the one behind it, and in a row the key closer to the middle covers
+    /// the one beyond it.
+    static func places(_ view: AppleIIPerspective) -> [Place] {
+        var found: [(place: Place, order: Double)] = []
+        for (row, keys) in rows.enumerated() {
+            var column: CGFloat = 0
+            for key in keys {
+                found.append((Place(key: key, mould: view.mould(column: column, span: key.width, row: CGFloat(row))),
+                              Double(row) * 20 - abs(Double(column + key.width / 2 - AppleIIPerspective.units / 2))))
+                column += key.width
+            }
+        }
+        return found.sorted { $0.order < $1.order }.map(\.place)
+    }
+
+    var body: some View {
+        let view = AppleIIPerspective(width: width, height: keyHeight * AppleIIPerspective.rows)
+        Group {
+            #if canImport(UIKit)
+            AppleIIKeyPad(input: input, shape: .keyboard(width: view.width, height: view.height))
+            #else
+            // The Mac only draws pictures of it.
+            ZStack(alignment: .topLeading) {
+                ForEach(Self.places(view)) { place in
+                    AppleIIKeyFace(legend: place.key.legend, shifted: place.key.shifted, depth: demo?.depths[place.id] ?? (place.key.role == .lock ? 0.7 : 0),
+                                   locked: demo?.lit.contains(place.id) ?? (place.key.role == .lock), mould: place.mould)
+                        .offset(x: place.mould.origin.x, y: place.mould.origin.y)
+                }
+            }
+            #endif
+        }
+        .frame(width: width, height: view.height, alignment: .topLeading)
+        .onAppear { KeyClack.shared.start() }
+        .onDisappear { KeyClack.shared.stop() }
+    }
+}
+
+/// What pressing the keys does: the engine's keys, the keys that stay down, the sound and the feel.
+final class AppleIIKeys {
+    private struct Finger {
+        let since = Date()
+        let wasLatched: Bool
+        /// Another key was typed while this one was held.
+        var used = false
+    }
+
+    let input: ComputerInput
+    /// Modifiers a tap left down.
+    private var latched: Set<UInt32> = []
+    /// Modifiers under a finger.
+    private var fingers: [UInt32: Finger] = [:]
+
+    init(input: ComputerInput) { self.input = input }
+
+    /// Down without a finger.
+    func locked(_ key: AppleIIKeyboard.Key) -> Bool { key.role == .lock ? input.capsLock : latched.contains(key.code) }
+
+    func letGo() {
+        for code in latched.union(fingers.keys) { input.setKey(code, down: false) }
+        latched.removeAll()
+        fingers.removeAll()
+    }
+
+    func press(_ key: AppleIIKeyboard.Key, down: Bool) {
         KeyClack.shared.play(down: down, key: key.code, wide: key.width >= 1.5)
         if down { PadHaptics.press() } else { PadHaptics.release() }
+        // RESET works as on the Apple IIe, only with CONTROL: the engine restarts the machine.
+        if key.code == RetroKey.end, down, !input.isHeld(RetroKey.leftControl) { return }
         switch key.role {
         case .lock:
             input.setKey(key.code, down: down)
-            if down { capsLock = input.capsLock }
         case .modifier:
             if down {
                 fingers[key.code] = Finger(wasLatched: latched.contains(key.code))
@@ -685,7 +775,7 @@ struct AppleIIKeyboard: View {
             }
         case .plain:
             // Opening the game menu lets every key go: a modifier still shown down is held again for this key.
-            if down { latched.forEach { input.setKey($0, down: true) } }
+            if down, key.code != RetroKey.end { latched.forEach { input.setKey($0, down: true) } }
             input.setKey(key.code, down: down)
             if down {
                 for code in Array(fingers.keys) { fingers[code]?.used = true }
@@ -693,7 +783,7 @@ struct AppleIIKeyboard: View {
                 // The modifiers were for this key: let them go just after it, so the core sees them held with it.
                 let done = latched.subtracting(fingers.keys)
                 latched.removeAll()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [self] in
                     for code in done where !latched.contains(code) && fingers[code] == nil { input.setKey(code, down: false) }
                 }
             }
@@ -701,85 +791,33 @@ struct AppleIIKeyboard: View {
     }
 }
 
-/// RESET, apart from the other keys. As on the Apple IIe it only works with CONTROL: the engine restarts the machine.
+/// RESET, apart from the other keys.
 struct AppleIIResetKey: View {
+    static let key = AppleIIKeyboard.Key(legend: "RESET", code: RetroKey.end, name: "Reset")
     let input: ComputerInput
 
     var body: some View {
+        #if canImport(UIKit)
+        GeometryReader { space in AppleIIKeyPad(input: input, shape: .reset(space.size)) }
+        #else
         GeometryReader { space in
-            let mould = AppleIIMould.single(space.size)
-            AppleIIKeycap(legend: "RESET", shifted: nil, name: "Reset", locked: false, mould: mould) { down in
-                KeyClack.shared.play(down: down, key: RetroKey.end, wide: false)
-                if down { PadHaptics.press() } else { PadHaptics.release() }
-                if !down || input.isHeld(RetroKey.leftControl) { input.setKey(RetroKey.end, down: down) }
-            }
-            .position(x: space.size.width / 2, y: space.size.height / 2)
+            AppleIIKeyFace(legend: "RESET", shifted: nil, depth: 0, locked: false, mould: .single(space.size))
+                .position(x: space.size.width / 2, y: space.size.height / 2)
         }
-        .accessibilityHint("Press Control first to restart the computer")
+        #endif
     }
 }
 
-/// One key under the finger.
-struct AppleIIKeycap: View {
-    let legend: String
-    let shifted: String?
-    let name: String
-    /// Held down without a finger: a latched modifier, or CAPS LOCK.
-    let locked: Bool
-    let mould: AppleIIMould
-    /// How far down, when something else than a finger decides.
-    var pose: CGFloat? = nil
-    let send: (Bool) -> Void
-    /// Resets itself when the system takes the touch away, so a key can't stay stuck.
-    @GestureState private var touched = false
-    @State private var down = false
-    /// The key looks pressed: until a moment after the finger lifts, which would hide it coming up.
-    @State private var sunk = false
-    @State private var presses = 0
-
+/// How a key moves.
+enum AppleIIMotion {
     /// Seconds a key takes to go down. It counts as pressed from the first moment.
     static let strike = 0.04
-    /// Seconds from the finger lifting to the key coming up. The game hears about the release at once.
+    /// Seconds from the finger lifting, which hides the key, to the key coming up. The game hears about the release at once.
     static let linger = 0.1
-    private static let spring = Animation.spring(duration: 0.26, bounce: 0.35)
-
-    var body: some View {
-        AppleIIKeyFace(legend: legend, shifted: shifted, depth: pose ?? (sunk ? 1 : (locked ? 0.7 : 0)), locked: locked, mould: mould)
-        .animation(Self.spring, value: locked)
-        // The touch areas meet, so there are no gaps between the keys.
-        .contentShape(Path { $0.addLines(mould.cell); $0.closeSubpath() })
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .updating($touched) { _, state, _ in state = true }
-                .onChanged { _ in set(true) }
-                .onEnded { _ in set(false) }
-        )
-        .onChange(of: touched) { _, now in if !now { set(false) } }
-        .onDisappear { set(false) }
-        .accessibilityElement()
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(locked ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction {
-            set(true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { set(false) }
-        }
-    }
-
-    private func set(_ now: Bool) {
-        guard down != now else { return }
-        down = now
-        send(now)
-        if now {
-            presses += 1
-            withAnimation(.easeOut(duration: Self.strike)) { sunk = true }
-        } else {
-            let press = presses
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.linger) {
-                guard !down, presses == press else { return }
-                withAnimation(Self.spring) { sunk = false }
-            }
-        }
-    }
+    static let rise = 0.26
+    static let bounce = 0.35
+    /// CAPS LOCK, or a modifier waiting for its key.
+    static let lockedDepth: CGFloat = 0.7
 }
 
 /// How a key looks: a moulded plastic cap with sloping sides and a dished top, seen from where you sit.
@@ -792,25 +830,40 @@ struct AppleIIKeyFace: View {
     let locked: Bool
     let mould: AppleIIMould
 
+    static let shade = 0.12
+    static let shrink: CGFloat = 0.02
+
     var body: some View {
-        let face = mould.face
         ZStack(alignment: .topLeading) {
-            AppleIIMould.rounded(mould.base, 3).fill(.black.opacity(0.85)).offset(y: 2.5).blur(radius: 1.2)
+            Self.foot(mould)
             ZStack(alignment: .topLeading) {
-                Canvas { [mould, legend] context, _ in Self.draw(&context, mould, bar: legend.isEmpty) }
-                label(face.size)
-                    .frame(width: face.width, height: face.height)
-                    .transformEffect(CGAffineTransform(a: 1, b: 0, c: -mould.lean, d: 1, tx: mould.lean * face.height / 2, ty: 0))
-                    .offset(x: face.minX, y: face.minY)
+                cap
                 if locked {
                     Circle().fill(AppleIIColor.lamp).frame(width: 3.5, height: 3.5)
                         .shadow(color: AppleIIColor.lamp, radius: 2)
                         .offset(x: mould.top[1].x - 7, y: mould.top[1].y + 2.5)
                 }
             }
-            .brightness(-0.12 * depth)
-            .scaleEffect(1 - 0.02 * depth)
+            .brightness(-Self.shade * depth)
+            .scaleEffect(1 - Self.shrink * depth)
             .offset(y: mould.travel * depth)
+        }
+        .frame(width: mould.size.width, height: mould.size.height, alignment: .topLeading)
+    }
+
+    /// The shadow the key stands in. It stays when the key moves.
+    static func foot(_ mould: AppleIIMould) -> some View {
+        AppleIIMould.rounded(mould.base, 3).fill(.black.opacity(0.85)).offset(y: 2.5).blur(radius: 1.2)
+    }
+
+    var cap: some View {
+        let face = mould.face
+        return ZStack(alignment: .topLeading) {
+            Canvas { [mould, legend] context, _ in Self.draw(&context, mould, bar: legend.isEmpty) }
+            label(face.size)
+                .frame(width: face.width, height: face.height)
+                .transformEffect(CGAffineTransform(a: 1, b: 0, c: -mould.lean, d: 1, tx: mould.lean * face.height / 2, ty: 0))
+                .offset(x: face.minX, y: face.minY)
         }
         .frame(width: mould.size.width, height: mould.size.height, alignment: .topLeading)
     }

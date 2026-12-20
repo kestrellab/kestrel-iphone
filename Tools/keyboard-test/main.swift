@@ -108,6 +108,50 @@ for (width, height) in [(402.0, 840.0), (375.0, 667.0), (874.0, 402.0), (834.0, 
     }
 }
 
+// MARK: Keys that stay down
+
+func keyChecks() {
+    let input = ComputerInput()
+    let (keys, reset) = (AppleIIKeys(input: input), AppleIIKeys(input: input))
+    let all = Dictionary(uniqueKeysWithValues: (AppleIIKeyboard.rows.flatMap { $0 } + [AppleIIResetKey.key]).map { ($0.code, $0) })
+    let (control, shift, a, b) = (all[RetroKey.leftControl]!, all[RetroKey.leftShift]!, all[97]!, all[98]!)
+    func tap(_ key: AppleIIKeyboard.Key, on pad: AppleIIKeys) { pad.press(key, down: true); pad.press(key, down: false) }
+    func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+
+    tap(shift, on: keys)
+    check(keys.locked(shift) && input.isHeld(shift.code), "a tap leaves SHIFT down")
+    keys.press(a, down: true)
+    check(input.isHeld(shift.code) && input.isHeld(a.code), "SHIFT is held with the next key")
+    keys.press(a, down: false)
+    check(!keys.locked(shift) && input.isHeld(shift.code), "SHIFT comes up after it, a moment later for the engine")
+    wait(0.15)
+    check(!input.isHeld(shift.code) && !input.isHeld(a.code), "then nothing is held")
+
+    tap(shift, on: keys); tap(shift, on: keys)
+    check(!keys.locked(shift) && !input.isHeld(shift.code), "a second tap lets SHIFT go")
+    keys.press(shift, down: true); tap(a, on: keys); tap(b, on: keys)
+    check(input.isHeld(shift.code), "SHIFT under a finger stays for several keys")
+    keys.press(shift, down: false)
+    check(!keys.locked(shift) && !input.isHeld(shift.code), "and goes with the finger")
+
+    let before = input.capsLock
+    tap(all[RetroKey.capsLock]!, on: keys)
+    check(input.capsLock != before && keys.locked(all[RetroKey.capsLock]!) == input.capsLock, "CAPS LOCK changes and shows it")
+
+    reset.press(AppleIIResetKey.key, down: true)
+    check(!input.isHeld(RetroKey.end), "RESET alone does nothing")
+    reset.press(AppleIIResetKey.key, down: false)
+    tap(control, on: keys)
+    reset.press(AppleIIResetKey.key, down: true)
+    check(input.isHeld(RetroKey.end) && input.isHeld(control.code), "CONTROL, then RESET restarts")
+    reset.press(AppleIIResetKey.key, down: false)
+    check(!input.isHeld(RetroKey.end), "RESET comes up")
+
+    keys.letGo()
+    check(!keys.locked(control) && !input.isHeld(control.code), "leaving the keyboard lets everything go")
+}
+keyChecks()
+
 // MARK: The sounds
 
 let folder = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ".")

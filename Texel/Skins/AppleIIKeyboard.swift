@@ -725,7 +725,7 @@ struct AppleIIKeyboard: View {
 }
 
 /// What pressing the keys does: the engine's keys, the keys that stay down, the sound and the feel.
-final class AppleIIKeys {
+@MainActor final class AppleIIKeys {
     private struct Finger {
         let since = Date()
         let wasLatched: Bool

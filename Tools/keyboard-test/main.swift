@@ -9,7 +9,7 @@ extension Color {
         self.init(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }
 }
-enum PadHaptics {
+@MainActor enum PadHaptics {
     static func press() {}
     static func release() {}
 }
@@ -110,7 +110,7 @@ for (width, height) in [(402.0, 840.0), (375.0, 667.0), (874.0, 402.0), (834.0, 
 
 // MARK: Keys that stay down
 
-func keyChecks() {
+@MainActor func keyChecks() {
     let input = ComputerInput()
     let (keys, reset) = (AppleIIKeys(input: input), AppleIIKeys(input: input))
     let all = Dictionary(uniqueKeysWithValues: (AppleIIKeyboard.rows.flatMap { $0 } + [AppleIIResetKey.key]).map { ($0.code, $0) })
@@ -150,7 +150,7 @@ func keyChecks() {
     keys.letGo()
     check(!keys.locked(control) && !input.isHeld(control.code), "leaving the keyboard lets everything go")
 }
-keyChecks()
+MainActor.assumeIsolated { keyChecks() }
 
 // MARK: The sounds
 

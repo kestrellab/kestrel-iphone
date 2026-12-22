@@ -213,7 +213,9 @@ struct Other {
         SyncDeviceName.chosen = "Sam/Blue: phone"
         try save("phone 6")
         await syncAll()
-        let names = try FileManager.default.contentsOfDirectory(atPath: pc.root.appendingPathComponent("Devices").path)
+        let devices = pc.root.appendingPathComponent("Devices")
+        let names = try FileManager.default.contentsOfDirectory(atPath: devices.path)
+            .filter { FileManager.default.fileExists(atPath: devices.appendingPathComponent($0 + "/catalog.json").path) }
         check("the other devices see the name given here", names.contains { $0.hasPrefix("Sam Blue") } && names.count == 2, "\(names)")
 
         let reopened = CloudSync()
@@ -232,6 +234,12 @@ struct Other {
         await sync.connectPC(nil, address: "127.0.0.2", code: "ABCD2345")
         check("the PC comes back under the same ID", Set(sync.connections.map(\.id)) == Set(ids))
         await syncAll()
-        check("and gets the newest save", there(pc, is: "tablet 7") && sync.conflicts.isEmpty && local == "tablet 7", local)
+        // Its record of what it had seen there went with the pairing, so a save that differs is asked about, never replaced.
+        check("a save that differs there is asked about", sync.conflicts.count == 1 && local == "tablet 7", "\(sync.conflicts.count) \(local)")
+        if let conflict = sync.conflicts.first, let version = conflict.versions.first(where: { $0.files["00000001/main"] == Self.blob(Data("tablet 7".utf8)) }) {
+            sync.choose(conflict, version)
+            await settled()
+        }
+        check("and the chosen one is on both", there(pc, is: "tablet 7") && there(tablet, is: "tablet 7") && sync.conflicts.isEmpty && local == "tablet 7", local)
     }
 }

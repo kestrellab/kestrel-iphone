@@ -1,0 +1,61 @@
+diff --git a/src/core/savestate.cpp b/src/core/savestate.cpp
+index 2337bcc..814eeb5 100644
+--- a/src/core/savestate.cpp
++++ b/src/core/savestate.cpp
+@@ -2,7 +2,9 @@
+ // Licensed under GPLv3 or any later version
+ // Refer to the LICENSE.txt file included.
+ 
++#include <algorithm>
+ #include <chrono>
++#include <string_view>
+ #include <sstream>
+ #include <cryptopp/hex.h>
+ #include <fmt/ranges.h>
+@@ -20,6 +22,30 @@
+ 
+ namespace Core {
+ 
++// Kestrel: boost's binary archives begin with the sizes of int, long, float and double, and refuse to read an
++// archive whose sizes differ from this device's. long is 4 bytes on Windows and 8 on iOS, macOS, Linux and Android,
++// so a state saved on a PC was refused on a phone (and the other way round), although no state stores a long: every
++// 64-bit little-endian device writes the same bytes. Record this device's size of long before reading.
++static void MatchNativeLongSize(std::vector<u8>& data) {
++    static constexpr std::string_view signature = "serialization::archive";
++    const auto limit = data.begin() + std::min<std::size_t>(data.size(), 64);
++    const auto found = std::search(data.begin(), limit, signature.begin(), signature.end());
++    if (found == limit) {
++        return;
++    }
++    const auto first = found + signature.size();
++    for (auto at = first; at < first + 8 && data.end() - at >= 8; ++at) {
++        if (at[0] == sizeof(int) && (at[1] == 4 || at[1] == 8) && at[2] == sizeof(float) &&
++            at[3] == sizeof(double) && at[4] == 1 && at[5] == 0 && at[6] == 0 && at[7] == 0) {
++            if (at[1] != sizeof(long)) {
++                LOG_INFO(Core, "Save state made where long is {} bytes; reading it here", at[1]);
++                at[1] = sizeof(long);
++            }
++            return;
++        }
++    }
++}
++
+ #pragma pack(push, 1)
+ struct CSTHeader {
+     std::array<u8, 4> filetype{};    /// Unique Identifier to check the file type (always "CST"0x1B)
+@@ -234,6 +260,7 @@ void System::LoadState(u32 slot) {
+         }
+         decompressed = Common::Compression::DecompressDataZSTD(buffer);
+     }
++    MatchNativeLongSize(decompressed);
+     std::istringstream sstream{
+         std::string{reinterpret_cast<char*>(decompressed.data()), decompressed.size()},
+         std::ios_base::binary};
+@@ -309,6 +336,7 @@ bool System::LoadStateBuffer(std::vector<u8> buffer) {
+ 
+     std::vector<u8> state(buffer.begin() + sizeof(CSTHeader), buffer.end());
+     auto decompressed = Common::Compression::DecompressDataZSTD(state);
++    MatchNativeLongSize(decompressed);
+ 
+     std::istringstream sstream{
+         std::string{reinterpret_cast<char*>(decompressed.data()), decompressed.size()},

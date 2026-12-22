@@ -571,6 +571,10 @@ int main(int argc, char **argv) {
         size_t stateSize = 0;
         double loadSeconds = 0, runSeconds = 0;
         int stateCompared = 0, stateMismatchAt = -1;
+        // BOOTTEST_STATE_OUT: write the saved state to this file. BOOTTEST_STATE_IN: after the run, load this
+        // state (one saved elsewhere, e.g. on another device) and report whether the core took it.
+        const char *stateOut = getenv("BOOTTEST_STATE_OUT"), *stateIn = getenv("BOOTTEST_STATE_IN");
+        bool givenTried = false, givenLoaded = false;
         struct retro_system_info info = {0};
         struct retro_system_av_info av = {0};
 
@@ -739,6 +743,10 @@ int main(int argc, char **argv) {
                 if (stateSize > 0 && stateSize < (size_t)1 << 31) {
                     void *state = calloc(1, stateSize);
                     stateSaved = p_retro_serialize(state, stateSize);
+                    if (stateSaved && stateOut) {
+                        FILE *f = fopen(stateOut, "wb");
+                        if (f) { fwrite(state, 1, stateSize, f); fclose(f); }
+                    }
                     if (stateSaved && stateFrames > 0) {
                         // Run on, load the state back, run the same frames again: the pictures should repeat.
                         uint64_t first[512];
@@ -759,6 +767,13 @@ int main(int argc, char **argv) {
                         stateLoaded = p_retro_unserialize(state, stateSize);
                     }
                     free(state);
+                }
+                if (stateIn) {
+                    stage = "given state";
+                    NSData *given = [NSData dataWithContentsOfFile:@(stateIn)];
+                    givenTried = true;
+                    givenLoaded = given.length > 0 && p_retro_unserialize(given.bytes, given.length);
+                    for (int f = 0; f < 30; f++) { runFrame = (uint64_t)(frames + stateFrames + f); p_retro_run(); }
                 }
                 stage = "done";
             }
@@ -782,6 +797,7 @@ int main(int argc, char **argv) {
         fprintf(o, ",\"state_size\":%zu,\"state_saved\":%s,\"state_loaded\":%s,\"state_same\":%s,\"state_compared\":%d,\"state_mismatch_at\":%d",
                 stateSize, stateSaved ? "true" : "false", stateLoaded ? "true" : "false", stateSame ? "true" : "false",
                 stateCompared, stateMismatchAt);
+        if (givenTried) fprintf(o, ",\"given_state_loaded\":%s", givenLoaded ? "true" : "false");
         fprintf(o, ",\"load_seconds\":%.3f,\"run_seconds\":%.3f", loadSeconds, runSeconds);
         fprintf(o, ",\"bad_presets\":"); jsonString(o, badPresets);
         fprintf(o, "}\n");

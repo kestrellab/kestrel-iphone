@@ -114,6 +114,10 @@ def run_test(test, args, work):
         env["BOOTTEST_PREFER_GLES3"] = "1"
     for key, value in test.get("env", {}).items():
         env["SIMCTL_CHILD_" + key] = value
+    for item in args.env:
+        key, _, value = item.partition("=")
+        env["SIMCTL_CHILD_" + key] = value
+        env[key] = value
     started = time.time()
     try:
         proc = subprocess.run(command, capture_output=True, text=True, errors="replace", env=env,
@@ -143,6 +147,7 @@ def main():
     parser.add_argument("--spawn", help="command prefix that runs a simulator binary (default: xcrun simctl spawn UDID)")
     parser.add_argument("--only", help="comma-separated test ids")
     parser.add_argument("--out", default="boot-results")
+    parser.add_argument("--env", action="append", default=[], help="KEY=VALUE for the runner (repeatable)")
     args = parser.parse_args()
     if args.spawn is not None:
         args.spawn = args.spawn.split()

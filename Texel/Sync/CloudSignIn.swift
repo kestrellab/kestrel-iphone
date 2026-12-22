@@ -7,7 +7,7 @@ enum SyncService: String, Codable, CaseIterable {
     case folder, google, dropbox, icloud, wifi
 
     var title: String {
-        switch self { case .folder: "iCloud Drive / Files".localized; case .icloud: "iCloud"; case .google: "Google Drive"; case .dropbox: "Dropbox"; case .wifi: "Your PC (Wi-Fi)".localized }
+        switch self { case .folder: "iCloud Drive / Files".localized; case .icloud: "iCloud"; case .google: "Google Drive"; case .dropbox: "Dropbox"; case .wifi: "Your devices (Wi-Fi)".localized }
     }
     private var registration: String {
         let key = self == .google ? "TexelGoogleClientPrefix" : "TexelDropboxAppKey"
@@ -22,7 +22,7 @@ enum SyncService: String, Codable, CaseIterable {
     }
 }
 
-struct SyncConnection: Codable {
+struct SyncConnection: Codable, Identifiable {
     /// This device's name in the sync folder and to a paired PC: the same on every new connection, and kept across
     /// reinstalls (SyncDeviceID), so other devices don't collect stale copies of it. Connections made before keep theirs.
     var id = SyncDeviceID.current
@@ -48,7 +48,29 @@ private extension Data {
 }
 
 /// One ID for this device in every sync, kept in Keychain, which survives deleting and reinstalling the app (settings don't).
+/// What the other devices call this one. iOS tells apps only "iPhone" or "iPad", so the player can name it.
+enum SyncDeviceName {
+    private static let key = "cloudSync.deviceName"
+    @MainActor static var current: String { chosen.isEmpty ? UIDevice.current.name : chosen }
+    static var chosen: String {
+        get { UserDefaults.standard.string(forKey: key) ?? "" }
+        set {
+            // It names a folder too.
+            let plain = newValue.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|[]").union(.controlCharacters)).joined(separator: " ")
+            UserDefaults.standard.set(String(plain.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).prefix(40)), forKey: key)
+        }
+    }
+}
+
 enum SyncDeviceID {
+    /// This device's ID with one of several paired devices: always the same for that one, also after a reinstall.
+    static func id(for name: String) -> UUID {
+        var bytes = Array(SHA256.hash(data: Data((current.uuidString + "\n" + name).utf8)).prefix(16))
+        bytes[6] = bytes[6] & 0x0F | 0x50
+        bytes[8] = bytes[8] & 0x3F | 0x80
+        return NSUUID(uuidBytes: bytes) as UUID
+    }
+
     private static let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                                kSecAttrService as String: "com.samgoldsteinm.kestrellab.syncdevice",
                                                kSecAttrAccount as String: "id"]

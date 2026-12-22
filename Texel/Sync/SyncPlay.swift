@@ -42,6 +42,15 @@ struct SyncPlayCatalog: Codable, Equatable {
         }
     }
 
+    /// Two copies of one device's history, from two sync folders. Its times only grow, so the larger is the later.
+    func joined(with other: Self) -> Self {
+        var result = self
+        result.games.merge(other.games) { first, second in
+            SyncPlayRecord(lastPlayed: [first.lastPlayed, second.lastPlayed].compactMap { $0 }.max(), seconds: max(first.seconds, second.seconds))
+        }
+        return result
+    }
+
     /// This installation's play-history ID, made on first use.
     static var thisDevice: UUID {
         let key = "cloudSync.playDevice"

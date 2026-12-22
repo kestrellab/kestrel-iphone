@@ -7,6 +7,7 @@ struct CloudSyncView: View {
     @State private var pickFolder = false
     @State private var confirmDisconnect = false
     @State private var forgetting: SyncDevice?
+    @State private var unpairing: SyncConnection?
     @State private var folderError: String?
     @State private var folderService: SyncService?
     @State private var confirmSwitch = false
@@ -17,6 +18,7 @@ struct CloudSyncView: View {
     @State private var pcAddress = ""
     @State private var pcCode = ""
     @State private var vpn = false
+    @State private var deviceName = SyncDeviceName.chosen
 
     var body: some View {
         Form {
@@ -64,17 +66,27 @@ struct CloudSyncView: View {
                         Label(sync.chooseGames ? "Start the first sync" : "Sync everything", systemImage: "arrow.triangle.2.circlepath")
                     }
                 } header: {
-                    Text("Nothing has been sent yet")
+                    if sync.connections.count > 1 {
+                        Text(String(format: "Nothing has been sent to %@ yet".localized,
+                                    sync.connections.filter { sync.waiting.contains($0.id) }.compactMap(\.folderName).joined(separator: ", ")))
+                    } else { Text("Nothing has been sent yet") }
                 } footer: {
                     Text(sync.chooseGames
                          ? "Open To your other devices below and turn off what you don't want to share, then start the first sync."
                          : "This sends every game on this device and adds your other devices' games here. To pick them instead, turn on Choose what syncs below first.")
                 }
             }
+            Section {
+                TextField(UIDevice.current.name, text: $deviceName).autocorrectionDisabled()
+            } header: {
+                Text("This device's name")
+            } footer: {
+                Text("What your other devices call this one, so you can tell two apart. They see a new name after the next sync.")
+            }
             if let connection = sync.connection {
                 Section {
                     if connection.service != .icloud { LabeledContent("Service", value: connection.service.title) }
-                    if let folder = connection.folderName { LabeledContent(connection.service == .wifi ? "PC" : "Folder", value: folder) }
+                    if connection.service != .wifi, let folder = connection.folderName { LabeledContent("Folder", value: folder) }
                     Toggle("Sync automatically", isOn: Binding(get: { sync.automatic }, set: { sync.setAutomatic($0) }))
                     if let date = sync.lastSync { LabeledContent("Last sync") { Text(date, format: .dateTime.month().day().hour().minute()) } }
                     if let result = sync.lastResult, !sync.isWorking { Text(result.localized).font(.callout).foregroundStyle(.secondary) }
@@ -103,6 +115,7 @@ struct CloudSyncView: View {
                         Text("Automatic sync runs when you open Kestrel Lab, import a game, or finish playing.")
                     }
                 }
+                if connection.service == .wifi { wifiDevices }
                 if connection.service == .google, connection.visible != true || connection.hiddenCopy == true {
                     DriveFolderSection(visible: connection.visible == true)
                 }
@@ -162,7 +175,7 @@ struct CloudSyncView: View {
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                if sync.forgetting.contains(device.id) {
+                                if sync.isForgetting(device) {
                                     Text("Goes at the next sync").font(.caption).foregroundStyle(.secondary)
                                 } else if !device.isThis {
                                     Button("Forget", role: .destructive) { forgetting = device }
@@ -179,7 +192,7 @@ struct CloudSyncView: View {
                 }
                 Section {
                     Button("Restore games removed from this device") { sync.syncNow(restoreRemoved: true) }
-                    Button("Disconnect", role: .destructive) { confirmDisconnect = true }
+                    if connection.service != .wifi { Button("Disconnect", role: .destructive) { confirmDisconnect = true } }
                 } footer: {
                     Text("Removing a game from your library keeps its cloud copy. Disconnecting keeps your games and saves on this device and in the cloud.")
                 }
@@ -208,29 +221,17 @@ struct CloudSyncView: View {
                 }
                 .disabled(sync.signingIn)
                 Section {
-                    ForEach(pcs) { pc in
-                        Button { pcCode = ""; pairing = pc } label: { Label(pc.name, systemImage: "desktopcomputer") }
-                    }
-                    Button {
-                        Task {
-                            searchingPCs = true
-                            pcs = await WifiSync.browse()
-                            searchingPCs = false
-                        }
-                    } label: {
-                        if searchingPCs { ProgressView("Looking for your PC") } else { Label("Find my PC", systemImage: "wifi") }
-                    }
-                    .disabled(searchingPCs)
-                    Button { pcCode = ""; pairByAddress = true } label: { Label("Enter the PC's address", systemImage: "number") }
+                    pairingRows
                 } header: {
-                    Text("Your PC (Wi-Fi)")
+                    Text("Your devices (Wi-Fi)")
                 } footer: {
-                    Text("Sync with Kestrel Lab on your Windows PC over your home Wi-Fi, with no cloud account. On the PC, open Settings › Cloud Sync, turn on Wi-Fi sync and press Pair a phone, then type the code it shows here.")
+                    Text("Sync with Kestrel Lab on your Windows PC or Android device over your home Wi-Fi, with no cloud account. You can add more than one. On the other device, open Settings › Cloud Sync, turn on Wi-Fi sync and show its pairing code, then type the code here.")
                 }
                 .disabled(sync.signingIn)
             }
         }
         .labelStyle(.tealIcon)
+        .onChange(of: deviceName) { _, name in SyncDeviceName.chosen = name }
         .navigationTitle("Cloud Sync")
         .fileImporter(isPresented: $pickFolder, allowedContentTypes: [.folder]) { result in
             do { let url = try result.get(); folderError = nil; sync.chooseFolder(url) }
@@ -249,6 +250,13 @@ struct CloudSyncView: View {
             Button("Forget", role: .destructive) { sync.forget(device) }
         } message: { device in
             Text(String(format: "Its list of %lld games leaves the sync folder, so they stop showing under From your other devices. Game files stay, and nothing on this phone changes. If that device syncs again, it comes back.".localized, device.games))
+        }
+        .confirmationDialog(String(format: "Stop syncing with %@?".localized, unpairing?.folderName ?? ""),
+                            isPresented: Binding(get: { unpairing != nil }, set: { if !$0 { unpairing = nil } }),
+                            titleVisibility: .visible, presenting: unpairing) { place in
+            Button("Disconnect", role: .destructive) { sync.disconnect(place) }
+        } message: { _ in
+            Text("Your games and saves stay on both devices. To sync with it again, pair it again.")
         }
         .confirmationDialog("Disconnect this device from cloud sync?", isPresented: $confirmDisconnect) {
             Button("Disconnect", role: .destructive) { sync.disconnect() }
@@ -270,7 +278,7 @@ struct CloudSyncView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Type the code shown on your PC in Settings › Cloud Sync › Wi-Fi sync.")
+            Text("Type the code shown on the other device in Settings › Cloud Sync › Wi-Fi sync.")
         }
         .alert(String(format: "Use %@ in Files".localized, folderService?.title ?? "a provider".localized),
                isPresented: Binding(get: { folderService != nil }, set: { if !$0 { folderService = nil } })) {
@@ -279,6 +287,59 @@ struct CloudSyncView: View {
         } message: {
             Text("Sign in to the provider’s iOS app and enable its location in Files. Choose the same folder on each device if the provider allows folder selection. Direct account sign-in requires a configured Kestrel Lab build.")
         }
+    }
+
+    /// The paired devices, and adding another beside them.
+    private var wifiDevices: some View {
+        Section {
+            ForEach(sync.connections) { place in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(place.folderName ?? "PC")
+                        Text(state(of: place)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Disconnect", role: .destructive) { unpairing = place }
+                        .buttonStyle(.borderless)
+                        .disabled(sync.isWorking)
+                }
+            }
+            pairingRows.disabled(sync.signingIn)
+        } header: {
+            Text("Your devices (Wi-Fi)")
+        } footer: {
+            Text("Each sync goes to every device here in turn, and saves from one are passed on to the others. A device has to be on, on the same Wi-Fi, with Kestrel Lab open. One that isn't catches up at a later sync.")
+        }
+    }
+
+    private func state(of place: SyncConnection) -> String {
+        if sync.current == place.id { return "Syncing".localized }
+        if sync.waiting.contains(place.id) { return "Waiting for its first sync".localized }
+        if let note = sync.placeNotes[place.id] { return note.localized }
+        guard let date = sync.reports[place.id]?.lastSync else { return "Not synced yet".localized }
+        return String(format: "Last sync %@".localized, date.formatted(.dateTime.month().day().hour().minute()))
+    }
+
+    @ViewBuilder private var pairingRows: some View {
+        ForEach(pcs) { pc in
+            Button { pcCode = ""; pairing = pc } label: {
+                Label(sync.connections.contains { $0.folderName == pc.name } ? String(format: "Pair again with %@".localized, pc.name) : pc.name,
+                      systemImage: "desktopcomputer")
+            }
+        }
+        Button {
+            Task {
+                searchingPCs = true
+                pcs = await WifiSync.browse()
+                searchingPCs = false
+            }
+        } label: {
+            if searchingPCs { ProgressView("Looking for your devices") }
+            else { Label(sync.connections.isEmpty ? "Find my devices" : "Add another device", systemImage: "wifi") }
+        }
+        .disabled(searchingPCs)
+        Button { pcCode = ""; pairByAddress = true } label: { Label("Enter a device's address", systemImage: "number") }
+        if sync.signingIn, sync.connection?.service == .wifi { ProgressView("Pairing") }
     }
 }
 
@@ -344,7 +405,7 @@ private struct SaveConflictView: View {
                 ForEach(conflict.versions) { version in
                     Button { selected = version } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(version.deviceName + (version.writer == sync.connection?.id ? " " + "(this device)".localized : ""))
+                            Text(version.deviceName + (sync.connections.contains { $0.id == version.writer } ? " " + "(this device)".localized : ""))
                             Text(version.date.formatted(date: .abbreviated, time: .standard))
                             Text(version.files.isEmpty ? "Deleted".localized : ByteCountFormatter.string(fromByteCount: version.files.values.reduce(0) { $0 + $1.size }, countStyle: .file))
                                 .font(.caption).foregroundStyle(.secondary)
@@ -360,7 +421,7 @@ private struct SaveConflictView: View {
         .navigationTitle(SyncSlot.title(conflict.slot))
         .confirmationDialog("Use this version across your devices?", isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }), presenting: selected) { version in
             Button(version.files.isEmpty ? "Use deletion" : "Use this save", role: .destructive) {
-                sync.syncNow(choice: SyncChoice(conflict: conflict, versionID: version.id))
+                sync.choose(conflict, version)
                 dismiss()
             }
         }

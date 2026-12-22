@@ -9,6 +9,8 @@ import Network
 /// and blobs are checked by the SHA-256 in their names as everywhere else.
 final class WifiSyncStorage: SyncStorage {
     private let base: String
+    /// Where the other device was found, to look there first next time.
+    let host: String
     private let phone: String
     private let key: SymmetricKey
     private let session: URLSession
@@ -32,8 +34,9 @@ final class WifiSyncStorage: SyncStorage {
             host = try? await WifiSync.resolve(found.endpoint)
         }
         guard let host else {
-            throw SyncProblem("Your PC isn't reachable. Open Kestrel Lab on the PC, turn on Wi-Fi sync, and use the same Wi-Fi network.")
+            throw SyncUnreachable(name: connection.folderName)
         }
+        self.host = host
         base = WifiSync.base(host)
     }
 
@@ -161,6 +164,15 @@ final class WifiSyncStorage: SyncStorage {
         var hasher = SHA256()
         while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
         return hasher.finalize()
+    }
+}
+
+/// The paired device isn't on this network, or isn't running Kestrel Lab with Wi-Fi sync on.
+struct SyncUnreachable: LocalizedError {
+    let name: String?
+    var errorDescription: String? {
+        guard let name else { return "Your PC isn't reachable. Open Kestrel Lab on the PC, turn on Wi-Fi sync, and use the same Wi-Fi network.".localized }
+        return String(format: "%@ isn't reachable. Open Kestrel Lab on it, turn on Wi-Fi sync, and use the same Wi-Fi network.".localized, name)
     }
 }
 

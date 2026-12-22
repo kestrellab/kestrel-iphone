@@ -63,6 +63,12 @@ final class SyncEngine {
     /// A save changed here after it was looked at (one imported or restored meanwhile): it was left alone, and the next
     /// pass records it before anything takes its place.
     private(set) var savesChanged = false
+    /// Something from another device was put in place here: a save, a game or a system file.
+    private(set) var changedHere = false
+    /// Play history other connections know of (CloudSync.reports), which counts toward the totals here.
+    var playElsewhere: [UUID: SyncPlayCatalog] = [:]
+    /// The other devices' play history in this folder.
+    var playOfOthers: [UUID: SyncPlayCatalog] { playCatalogs.filter { $0.key != playDevice } }
 
     init(storage: SyncStorage, disk: SyncDisk, writer: UUID, deviceName: String) {
         self.storage = storage
@@ -427,10 +433,11 @@ final class SyncEngine {
 
     private func applyPlay(to store: LibraryStore, ids: [String: UUID]) async throws {
         var updates: [UUID: SyncPlayUpdate] = [:]
+        let others = playOfOthers.merging(playElsewhere.filter { $0.key != playDevice }) { $0.joined(with: $1) }
         for (key, id) in ids {
             let own = playCatalogs[playDevice]?.games[key]
             var update = SyncPlayUpdate(ownSeconds: own?.seconds ?? 0, otherSeconds: 0, lastPlayed: own?.lastPlayed)
-            for (device, catalog) in playCatalogs where device != playDevice {
+            for catalog in others.values {
                 guard let record = catalog.games[key] else { continue }
                 update.otherSeconds += record.seconds
                 if let date = record.lastPlayed, date > (update.lastPlayed ?? .distantPast) { update.lastPlayed = date }
@@ -1219,6 +1226,7 @@ final class SyncEngine {
                     try Task.checkCancellation()
                     return try store.installSyncedGame(entry, from: staging, reusing: previous)
                 }
+                changedHere = true
                 ids[key] = game.id
                 disk.journal.installed[key] = game.id
                 try disk.saveJournal()
@@ -1260,6 +1268,7 @@ final class SyncEngine {
                         savesChanged = true
                         continue
                     }
+                    changedHere = true
                     disk.journal.seen[key, default: [:]][name] = winner
                     try disk.saveJournal()
                 } else { disk.journal.seen[key, default: [:]][name] = winner }

@@ -30,6 +30,13 @@ struct SaveOrigins: Codable, Equatable {
         }
     }
 
+    /// These, and the ones noted earlier for other saves. One that no longer fits its save is told by its date.
+    func adding(_ earlier: SaveOrigins) -> SaveOrigins {
+        var result = self
+        for (game, slots) in earlier.games { result.games[game, default: [:]].merge(slots) { now, _ in now } }
+        return result
+    }
+
     /// The device `slot` came from: nil for a save made here, or one saved over here since it arrived.
     func device(for slot: SaveSlot) -> String? {
         guard let origin = games[slot.gameID.uuidString]?[slot.id],

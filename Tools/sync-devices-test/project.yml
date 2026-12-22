@@ -1,0 +1,20 @@
+name: SyncDevices
+options: {deploymentTarget: {iOS: "18.0"}, bundleIdPrefix: lab.kestrel}
+settings: {SWIFT_VERSION: "5.0", CODE_SIGN_IDENTITY: "-", CODE_SIGN_STYLE: Manual, SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG}
+targets:
+  SyncDevices:
+    type: application
+    platform: iOS
+    settings: {PRODUCT_BUNDLE_IDENTIFIER: lab.kestrel.syncdevices}
+    info:
+      path: build/Info.plist
+      properties:
+        UILaunchScreen: {}
+        NSAppTransportSecurity: {NSAllowsArbitraryLoads: true, NSAllowsLocalNetworking: true}
+        NSBonjourServices: [_kestrelsync._tcp]
+        NSLocalNetworkUsageDescription: test
+    sources:
+      - App.swift
+      - Stubs.swift
+      - path: ../../Texel/Sync
+        excludes: [SaveImport.swift, SaveImportView.swift, SaveBackup.swift, SaveBackupView.swift, ConsoleSaveTransfer.swift, GoogleDriveGames.swift]

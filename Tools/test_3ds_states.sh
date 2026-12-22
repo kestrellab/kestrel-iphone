@@ -55,14 +55,39 @@ open(sys.argv[2], "wb").write(header + zstandard.ZstdCompressor(write_content_si
 EOF
 }
 
+# folders <state>: whether the folders of the core's archives in a state are this device's or still another's (patch
+# azahar-0016). Prints "here <n>, elsewhere <n>".
+folders() {
+  python3 - "$1" "$work" <<'EOF'
+import re, sys, zstandard
+body = zstandard.ZstdDecompressor().decompress(open(sys.argv[1], "rb").read()[256:])
+here = elsewhere = 0
+for m in re.finditer(rb"[/\\]Azahar/(sdmc|nand|load)/", body):
+    # The string starts right after its length, eight bytes, little-endian.
+    for back in range(0, 400):
+        at = m.start() - back - 8
+        if at < 0: break
+        n = int.from_bytes(body[at:at + 8], "little")
+        if back + 8 < n < 500 and all(31 < c < 127 for c in body[at + 8:at + 8 + n]):
+            if sys.argv[2].encode() in body[at + 8:at + 8 + n]: here += 1
+            else: elsewhere += 1
+            break
+print("here %d, elsewhere %d" % (here, elsewhere))
+EOF
+}
+real=$PWD/Tools/boot-tests/states/yahtzee3ds-windows.state
+
 echo "== committed core"
 run old-save "BOOTTEST_STATE_OUT=$work/old.state"
 windows "$work/old.state" "$work/old-windows.state"
 run old-loads-windows "BOOTTEST_STATE_IN=$work/old-windows.state"
-run old-loads-real-windows "BOOTTEST_STATE_IN=$PWD/Tools/boot-tests/states/yahtzee3ds-windows.state"
+run old-loads-real-windows "BOOTTEST_STATE_IN=$real" "BOOTTEST_STATE_OUT=$work/old-real"
+echo "folders in the PC state: $(folders "$real")"
+if [ -f "$work/old-real.after" ]; then echo "folders after the committed core loaded it: $(folders "$work/old-real.after")"; fi
 
 echo "== core rebuilt with the patch"
 Tools/build_core_3ds.sh
+grep -q "LocalPath" Vendor/azahar/src/common/file_util.cpp || { echo "patch azahar-0016 was not applied"; exit 1; }
 grep -q "MatchNativeLongSize" Vendor/azahar/src/core/savestate.cpp || { echo "patch azahar-0015 was not applied"; exit 1; }
 run new-save "BOOTTEST_STATE_OUT=$work/new.state"
 windows "$work/new.state" "$work/new-windows.state"
@@ -70,7 +95,9 @@ run new-loads-windows "BOOTTEST_STATE_IN=$work/new-windows.state"
 run new-loads-own "BOOTTEST_STATE_IN=$work/new.state"
 run new-loads-old-windows "BOOTTEST_STATE_IN=$work/old-windows.state"
 # A real state written by Kestrel for Windows (azahar 6f293a2 built with MSVC, before the patch).
-run new-loads-real-windows "BOOTTEST_STATE_IN=$PWD/Tools/boot-tests/states/yahtzee3ds-windows.state"
+run new-loads-real-windows "BOOTTEST_STATE_IN=$real" "BOOTTEST_STATE_OUT=$work/new-real"
+moved=$(folders "$work/new-real.after")
+echo "folders after the new core loaded it: $moved"
 
 out=Cores/3ds-states.xcframework
 mkdir -p "$out"
@@ -80,4 +107,6 @@ for n in old-loads-windows old-loads-real-windows new-loads-windows new-loads-ow
   python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["3ds"]; print(sys.argv[2], r.get("given_state_loaded"))' \
     "$work/$n/results.json" "$n"
 done | tee "$out/result.txt"
+echo "folders $moved" | tee -a "$out/result.txt"
+[[ "$moved" != "here 0,"* && "$moved" == *"elsewhere 0" ]] || { echo "folders of another device are left"; exit 1; }
 grep -q "^new-loads-windows True$" "$out/result.txt" && grep -q "^new-loads-own True$" "$out/result.txt" && grep -q "^new-loads-real-windows True$" "$out/result.txt"

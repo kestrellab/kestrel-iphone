@@ -6,7 +6,7 @@ import Foundation
 /// states in blocks of 1 MB, and those have to open here too.
 enum AppleLZ4 {
     static func unpack(_ data: Data) -> Data? {
-        if let plain = try? (data as NSData).decompressed(using: .lz4) as Data { return plain }
+        if let plain = try? (data as NSData).decompressed(using: .lz4) as Data, !plain.isEmpty { return plain }
         return data.withUnsafeBytes { unpackBlocks($0) }
     }
 

@@ -774,6 +774,13 @@ int main(int argc, char **argv) {
                     givenTried = true;
                     givenLoaded = given.length > 0 && p_retro_unserialize(given.bytes, given.length);
                     for (int f = 0; f < 30; f++) { runFrame = (uint64_t)(frames + stateFrames + f); p_retro_run(); }
+                    // What the core says after it: BOOTTEST_STATE_OUT with ".after".
+                    size_t size = givenLoaded && stateOut ? p_retro_serialize_size() : 0;
+                    void *after = size ? calloc(1, size) : NULL;
+                    if (after && p_retro_serialize(after, size)) {
+                        [[NSData dataWithBytes:after length:size] writeToFile:[@(stateOut) stringByAppendingString:@".after"] atomically:YES];
+                    }
+                    free(after);
                 }
                 stage = "done";
             }

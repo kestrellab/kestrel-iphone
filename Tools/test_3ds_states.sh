@@ -59,6 +59,7 @@ echo "== committed core"
 run old-save "BOOTTEST_STATE_OUT=$work/old.state"
 windows "$work/old.state" "$work/old-windows.state"
 run old-loads-windows "BOOTTEST_STATE_IN=$work/old-windows.state"
+run old-loads-real-windows "BOOTTEST_STATE_IN=$PWD/Tools/boot-tests/states/yahtzee3ds-windows.state"
 
 echo "== core rebuilt with the patch"
 Tools/build_core_3ds.sh
@@ -68,13 +69,15 @@ windows "$work/new.state" "$work/new-windows.state"
 run new-loads-windows "BOOTTEST_STATE_IN=$work/new-windows.state"
 run new-loads-own "BOOTTEST_STATE_IN=$work/new.state"
 run new-loads-old-windows "BOOTTEST_STATE_IN=$work/old-windows.state"
+# A real state written by Kestrel for Windows (azahar 6f293a2 built with MSVC, before the patch).
+run new-loads-real-windows "BOOTTEST_STATE_IN=$PWD/Tools/boot-tests/states/yahtzee3ds-windows.state"
 
 out=Cores/3ds-states.xcframework
 mkdir -p "$out"
 cp -R "$work" "$out/results"
 cat "$work"/*.txt > /dev/null
-for n in old-loads-windows new-loads-windows new-loads-own new-loads-old-windows; do
+for n in old-loads-windows old-loads-real-windows new-loads-windows new-loads-own new-loads-old-windows new-loads-real-windows; do
   python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["3ds"]; print(sys.argv[2], r.get("given_state_loaded"))' \
     "$work/$n/results.json" "$n"
 done | tee "$out/result.txt"
-grep -q "^new-loads-windows True$" "$out/result.txt" && grep -q "^new-loads-own True$" "$out/result.txt"
+grep -q "^new-loads-windows True$" "$out/result.txt" && grep -q "^new-loads-own True$" "$out/result.txt" && grep -q "^new-loads-real-windows True$" "$out/result.txt"

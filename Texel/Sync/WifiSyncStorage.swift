@@ -28,14 +28,22 @@ final class WifiSyncStorage: SyncStorage {
         configuration.waitsForConnectivity = false
         session = URLSession(configuration: configuration)
         var host = connection.host
-        if let known = host, await WifiSync.hello(known, session: session) == nil { host = nil }
+        var hello: WifiSync.Hello?
+        if let known = host {
+            hello = await WifiSync.greet(known, session: session)
+            if hello == nil { host = nil }
+        }
         if host == nil, let name = connection.folderName,
            let found = await WifiSync.browse().first(where: { $0.name == name }) {
             host = try? await WifiSync.resolve(found.endpoint)
         }
         guard let host else {
+            WifiSeen.shared[connection.id] = nil
             throw SyncUnreachable(name: connection.folderName)
         }
+        if hello == nil { hello = await WifiSync.greet(host, session: session) }
+        // As it is before anything there is read: what changes during this sync still counts as new.
+        WifiSeen.shared[connection.id] = hello.map { .init(changed: $0.changed) }
         self.host = host
         base = WifiSync.base(host)
     }
@@ -211,14 +219,26 @@ enum WifiSync {
         Data(HMAC<SHA256>.authenticationCode(for: Data(text.utf8), using: key))
     }
 
+    struct Hello {
+        let name: String
+        /// Different whenever that device's own lists have changed. nil from a version that doesn't say.
+        let changed: String?
+    }
+
     /// The PC's name, if Kestrel Lab answers at this address.
     static func hello(_ host: String, session: URLSession = .shared) async -> String? {
+        await greet(host, session: session)?.name
+    }
+
+    static func greet(_ host: String, session: URLSession = .shared) async -> Hello? {
         guard let url = URL(string: base(host) + "/hello") else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 4
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return object["name"] as? String
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let name = object["name"] as? String else { return nil }
+        return Hello(name: name, changed: object["changed"] as? String)
     }
 
     /// PCs with Wi-Fi sync on, found by Bonjour for a few seconds.
@@ -325,6 +345,19 @@ enum WifiSync {
         }
         guard status == kCCSuccess else { throw SyncProblem("Pairing failed. Try again.") }
         return derived
+    }
+}
+
+/// What each paired device's lists were when the last sync with it began, to notice when they change.
+final class WifiSeen: @unchecked Sendable {
+    struct Mark { let changed: String? }
+    static let shared = WifiSeen()
+    private let lock = NSLock()
+    private var marks: [UUID: Mark] = [:]
+    /// nil: not reached at the last sync, or not synced yet.
+    subscript(_ id: UUID) -> Mark? {
+        get { lock.lock(); defer { lock.unlock() }; return marks[id] }
+        set { lock.lock(); marks[id] = newValue; lock.unlock() }
     }
 }
 

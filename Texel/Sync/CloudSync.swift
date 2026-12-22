@@ -101,6 +101,9 @@ final class CloudSync {
     @ObservationIgnored private var background: AnyObject?
     @ObservationIgnored private var backgroundAsked = false
     @ObservationIgnored private var scheduled: Task<Void, Never>?
+    @ObservationIgnored private var watcher: Task<Void, Never>?
+    /// Seconds between looks at the paired devices. The test asks more often.
+    @ObservationIgnored var watchInterval = 10.0
     @ObservationIgnored private var players = Set<UUID>()
     @ObservationIgnored private var active = false
     @ObservationIgnored private var retry = false
@@ -219,7 +222,43 @@ final class CloudSync {
     func foreground(_ value: Bool) {
         active = value
         if value { schedule(); Task { await refreshICloud() } } else { scheduled?.cancel() }
+        watcher?.cancel()
+        watcher = value ? Task { await watch() } : nil
     }
+
+    /// While the app is open and no game is, asks the paired devices whether their saves have changed, and syncs when one's
+    /// have: closing a game on the PC or on Android is enough for its save to arrive here, and on the others.
+    private func watch() async {
+        /// Devices that didn't answer are asked less often: each try waits a few seconds.
+        var later: [UUID: Date] = [:]
+        var quiet = Date.distantPast, last = Date.distantPast, gap = watchInterval
+        while true {
+            do { try await Task.sleep(for: .seconds(watchInterval)) } catch { return }
+            guard canWatch, Date() >= quiet else { continue }
+            for place in connections where place.service == .wifi && !waiting.contains(place.id) {
+                guard let host = place.host, later[place.id] ?? .distantPast < Date() else { continue }
+                let seen = WifiSeen.shared[place.id]
+                // Its version doesn't say when something changes. It isn't asked again until another sync finds that it does.
+                if let seen, seen.changed == nil { continue }
+                let hello = await WifiSync.greet(host)
+                guard !Task.isCancelled else { return }
+                guard canWatch else { break }
+                guard let hello, hello.name == place.folderName else { later[place.id] = Date(timeIntervalSinceNow: watchInterval * 6); continue }
+                later[place.id] = nil
+                guard let changed = hello.changed else { WifiSeen.shared[place.id] = .init(changed: nil); continue }
+                guard changed != seen?.changed else { continue }
+                // Two devices that kept setting each other off would never stop syncing: each one straight after another waits longer.
+                gap = Date().timeIntervalSince(last) < gap * 3 ? min(gap * 2, 300) : watchInterval
+                last = Date()
+                quiet = last.addingTimeInterval(gap)
+                SyncLog.write("something changed on \(hello.name)")
+                syncNow(automatic: true)
+                break
+            }
+        }
+    }
+
+    private var canWatch: Bool { active && automatic && players.isEmpty && work == nil && !signingIn }
 
     /// Whether iCloud (automatic) can be used on this device right now.
     func refreshICloud() async {

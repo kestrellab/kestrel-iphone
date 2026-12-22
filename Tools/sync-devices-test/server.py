@@ -26,7 +26,18 @@ def serve(base, name, address):
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             if os.path.exists(root + ".off"): return self.reply(503)
             url = urlsplit(self.path); query = parse_qs(url.query)
-            if url.path == "/hello": return self.reply(200, json.dumps({"name": name, "format": 2}).encode())
+            if url.path == "/hello":
+                # "changed" is about the device's own lists, never the phone's. The test's own device says which are its own in <name>.own.
+                hello = {"name": name, "format": 2}
+                if os.path.exists(root + ".own"):
+                    own = open(root + ".own").read().strip()
+                    digest = hashlib.sha256()
+                    for d, _, fs in sorted(os.walk(os.path.join(root, "Devices"))):
+                        for f in sorted(fs):
+                            if own in d and f.endswith(".json"): digest.update(open(os.path.join(d, f), "rb").read())
+                    hello["changed"] = digest.hexdigest()
+                with open(root + ".asked", "a") as log: log.write(".")
+                return self.reply(200, json.dumps(hello).encode())
             if url.path == "/pair":
                 ask = json.loads(body)
                 code = hashlib.pbkdf2_hmac("sha256", CODE.encode(), base64.b64decode(ask["salt"]), 200000, 32)

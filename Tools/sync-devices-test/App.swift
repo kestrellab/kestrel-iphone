@@ -68,6 +68,11 @@ struct Other {
         try publish()
     }
 
+    /// From here on it says when its own lists change, as the current versions do.
+    func tells() throws { try Data(id.uuidString.utf8).write(to: URL(fileURLWithPath: root.path + ".own")) }
+    /// How often it was asked for its name.
+    var asked: Int { (try? Data(contentsOf: URL(fileURLWithPath: root.path + ".asked")))?.count ?? 0 }
+
     func off(_ value: Bool) {
         let flag = URL(fileURLWithPath: root.path + ".off")
         if value { try? Data().write(to: flag) } else { try? FileManager.default.removeItem(at: flag) }
@@ -241,5 +246,64 @@ struct Other {
             await settled()
         }
         check("and the chosen one is on both", there(pc, is: "tablet 7") && there(tablet, is: "tablet 7") && sync.conflicts.isEmpty && local == "tablet 7", local)
+
+        // Automatic sync, with the app open: nothing below asks for a sync.
+        func until(_ seconds: Double, _ done: () -> Bool) async -> Bool {
+            let end = Date(timeIntervalSinceNow: seconds)
+            while Date() < end { if done() { await settled(); return true }; try? await Task.sleep(for: .milliseconds(50)) }
+            return done()
+        }
+        sync.watchInterval = 0.5
+        sync.setAutomatic(true)
+        sync.foreground(true)
+        try? await Task.sleep(for: .seconds(3))
+        await settled()
+        let old2 = pc.asked
+        try? await Task.sleep(for: .seconds(3))
+        check("a version that doesn't say when it changed isn't asked again and again", pc.asked == old2, "\(pc.asked - old2)")
+        try pc.tells(); try tablet.tells()
+        await syncAll()
+        try pc.play("pc 8", knowing: true)
+        check("a game closed on the PC syncs by itself", await until(15) { local == "pc 8" }, local)
+        check("and reaches the tablet", await until(5) { there(tablet, is: "pc 8") })
+        try? await Task.sleep(for: .seconds(4))
+        try tablet.play("tablet 9", knowing: true)
+        check("a game closed on the tablet too", await until(15) { local == "tablet 9" && there(pc, is: "tablet 9") }, local)
+        try? await Task.sleep(for: .seconds(4))
+        let still = sync.lastSync
+        try? await Task.sleep(for: .seconds(4))
+        check("with nothing new it doesn't sync", sync.lastSync == still)
+
+        let playing = UUID()
+        sync.beginPlaying(playing)
+        let quiet = pc.asked
+        try pc.play("pc 10", knowing: true)
+        try? await Task.sleep(for: .seconds(4))
+        check("nothing happens during a game here", local == "tablet 9" && pc.asked == quiet, local)
+        sync.endPlaying(playing)
+        check("it arrives after the game", await until(15) { local == "pc 10" }, local)
+
+        try? await Task.sleep(for: .seconds(4))
+        tablet.off(true)
+        await syncAll()
+        try tablet.play("tablet 11", knowing: true)
+        tablet.off(false)
+        check("a device that comes back is noticed", await until(20) { local == "tablet 11" }, local)
+
+        sync.foreground(false)
+        await settled()
+        let closed = pc.asked
+        try pc.play("pc 12", knowing: true)
+        try? await Task.sleep(for: .seconds(3))
+        check("with the app put away nothing is asked", local == "tablet 11" && pc.asked == closed, local)
+        sync.foreground(true)
+        check("and it arrives when the app is opened", await until(15) { local == "pc 12" }, local)
+        sync.setAutomatic(false)
+        try? await Task.sleep(for: .seconds(2))
+        await settled()
+        try pc.play("pc 13", knowing: true)
+        try? await Task.sleep(for: .seconds(3))
+        check("with automatic sync off it stays as it is", local == "pc 12", local)
+        check("no problem is shown at the end", sync.problem == nil && sync.conflicts.isEmpty, sync.problem ?? "\(sync.conflicts.count) to choose")
     }
 }

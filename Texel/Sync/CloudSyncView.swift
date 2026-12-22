@@ -308,7 +308,7 @@ struct CloudSyncView: View {
         } header: {
             Text("Your devices (Wi-Fi)")
         } footer: {
-            Text("Each sync goes to every device here in turn, and saves from one are passed on to the others. A device has to be on, on the same Wi-Fi, with Kestrel Lab open. One that isn't catches up at a later sync.")
+            Text("Each sync goes to every device here in turn, and saves from one are passed on to the others. A device has to be on, on the same Wi-Fi, with Kestrel Lab open. One that isn't catches up at a later sync. With automatic sync on, a save made on one of them also arrives here a few seconds after you close the game there, while Kestrel Lab is open here. That needs the latest Kestrel Lab on it.")
         }
     }
 

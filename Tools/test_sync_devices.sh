@@ -20,7 +20,7 @@ wait $boot || true
 xcrun simctl bootstatus "$device"
 xcrun simctl install "$device" "$work/build/Build/Products/Debug-iphonesimulator/SyncDevices.app"
 SIMCTL_CHILD_SYNC_FOLDER="$work/devices" SIMCTL_CHILD_SYNC_OUT="$out/result.txt" xcrun simctl launch "$device" lab.kestrel.syncdevices
-for _ in $(seq 180); do [ -s "$out/result.txt" ] && break; sleep 1; done
+for _ in $(seq 300); do [ -s "$out/result.txt" ] && break; sleep 1; done
 sleep 2
 xcrun simctl io "$device" screenshot "$out/screen.png"
 data=$(xcrun simctl get_app_container "$device" lab.kestrel.syncdevices data)

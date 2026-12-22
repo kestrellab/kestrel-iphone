@@ -90,9 +90,8 @@ enum SaveStateStore {
 
     static func read(_ slot: SaveSlot) -> Data? {
         guard let data = try? Data(contentsOf: slot.stateURL, options: .mappedIfSafe), !data.isEmpty else { return nil }
-        for (magic, algorithm) in [(lz4Magic, NSData.CompressionAlgorithm.lz4), (lzfseMagic, .lzfse)] where data.starts(with: magic) {
-            return try? (data.dropFirst(magic.count) as NSData).decompressed(using: algorithm) as Data
-        }
+        if data.starts(with: lz4Magic) { return AppleLZ4.unpack(Data(data.dropFirst(lz4Magic.count))) }
+        if data.starts(with: lzfseMagic) { return try? (data.dropFirst(lzfseMagic.count) as NSData).decompressed(using: .lzfse) as Data }
         return data
     }
 

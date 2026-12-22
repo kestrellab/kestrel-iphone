@@ -71,3 +71,6 @@ struct TealIcon: LabelStyle {
     }
 }
 extension LabelStyle where Self == TealIcon { static var tealIcon: TealIcon { TealIcon() } }
+extension Theme { static func display(_ size: CGFloat) -> Font { .system(size: size, weight: .bold) } }
+struct PressableStyle: ButtonStyle { func makeBody(configuration: Configuration) -> some View { configuration.label } }
+extension View { func glassCard(cornerRadius: CGFloat = 24) -> some View { background(.thinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius)) } }

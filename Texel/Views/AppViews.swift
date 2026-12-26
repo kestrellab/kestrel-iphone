@@ -701,6 +701,7 @@ private struct SettingsCategoryChips: View {
                 .padding(.vertical, 18)
             }
             .scrollIndicators(.hidden)
+            .fadesBeforeSideCamera()
             .padding(.vertical, -10)
             .onChange(of: selection) { _, item in withAnimation(.smooth) { proxy.scrollTo(item, anchor: .center) } }
         }

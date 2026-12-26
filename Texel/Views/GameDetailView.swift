@@ -372,8 +372,9 @@ struct GameDetailView: View {
         let coverAspect = coverKind.aspectRatio(for: game.system)
         let tallHeight = size.height - 32 - 76
         let wideLimit = short ? max(160, tallHeight * coverAspect) : 440
+        // On a narrow sheet (the open iPhone Duo) a box cover leaves the details at least 300 points.
         let coverWidth = wideArt ? min((size.width - padding * 2 - gap) * (short ? 0.40 : 0.46), 440, wideLimit)
-            : min(tallHeight * coverAspect, 440)
+            : min(tallHeight * coverAspect, 440, max(200, size.width - padding * 2 - gap - 300))
         let artWidth = wideArt ? coverWidth : max(coverWidth, short ? 240 : 280)
         let infoWidth = max(200, min(size.width - padding * 2 - gap - artWidth, 520))
         let buttonHeight: CGFloat = short ? 44 : 52

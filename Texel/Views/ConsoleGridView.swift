@@ -274,6 +274,7 @@ struct ConsoleGridView: View {
                 .padding(.horizontal, 20)
             }
             .scrollIndicators(.hidden)
+            .fadesBeforeSideCamera()
             .padding(.top, 14)
             .onChange(of: model.tabIndex) { _, index in
                 withAnimation { proxy.scrollTo(index, anchor: .center) }

@@ -61,10 +61,14 @@ hub() {
 }
 # Takes the pictures of the Duo's inner screen that the test asks for.
 inner() {
-  local want
+  local want try=0 shot=$RUNNER_TEMP/inner.png
   while :; do
     for want in "$2"/*.wanted; do
-      [ -e "$want" ] && xcrun simctl io "$1" screenshot --display="$3" "${want%.wanted}" >/dev/null 2>&1 && rm -f "$want"
+      [ -e "$want" ] && xcrun simctl io "$1" screenshot --display="$3" "$shot" >/dev/null 2>&1 || continue
+      # Still black: the app hasn't drawn yet on a slow builder, so look again a few times.
+      if [ "$(stat -f %z "$shot")" -lt 60000 ] && [ $((try += 1)) -lt 8 ]; then sleep 3; continue; fi
+      try=0
+      [ ! -e "$want" ] || { mv "$shot" "${want%.wanted}"; rm -f "$want"; }
     done
     sleep 0.5
   done

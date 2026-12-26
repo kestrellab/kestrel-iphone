@@ -168,6 +168,24 @@ extension View {
         }
     }
 
+    /// A row that scrolls sideways fades out before the iPhone Duo's clock and camera, which sit at one side of the
+    /// screen, instead of running underneath them. Everywhere else it still scrolls to the screen's edges.
+    func fadesBeforeSideCamera() -> some View {
+        mask {
+            GeometryReader { geo in
+                let insets = geo.safeAreaInsets
+                let aside = insets.leading < 1 && insets.trailing > 40
+                HStack(spacing: 0) {
+                    Color.black
+                    if aside { LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 20) }
+                }
+                .padding(.leading, -insets.leading - 30)
+                .padding(.trailing, aside ? 0 : -insets.trailing - 30)
+                .padding(.vertical, -30)
+            }
+        }
+    }
+
     /// Liquid Glass on iOS 26 and later, a material card before that.
     @ViewBuilder
     func glassCard(cornerRadius: CGFloat = 24) -> some View {

@@ -59,8 +59,18 @@ hub() {
   "$RUNNER_TEMP/click" click "$x" 679 >/dev/null || { echo "FAIL click $1"; failed=1; }
   sleep 10
 }
+# Takes the pictures of the Duo's inner screen that the test asks for.
+inner() {
+  local want
+  while :; do
+    for want in "$2"/*.wanted; do
+      [ -e "$want" ] && xcrun simctl io "$1" screenshot --display="$3" "${want%.wanted}" >/dev/null 2>&1 && rm -f "$want"
+    done
+    sleep 0.5
+  done
+}
 duo() {
-  local id folder=$out/iPhoneDuo way; mkdir -p "$folder"
+  local id folder=$out/iPhoneDuo way screen watcher p; mkdir -p "$folder"
   id=$(xcrun simctl list devices available | grep -F "    iPhone Duo (" | tail -1 | grep -oE '[0-9A-F-]{36}')
   xcrun simctl bootstatus "$id" -b >/dev/null
   xcrun simctl install "$id" "$app"
@@ -72,10 +82,22 @@ duo() {
     case $way in *-turned) hub turn;; esac
     xcrun simctl launch "$id" lab.kestrel.Host >/dev/null 2>&1 || true; sleep 4
     screencapture -x "$folder/9-hub-$way.png"
+    unset TEST_RUNNER_SHOTS_INNER; watcher=
+    if [[ $way != closed* ]]; then
+      xcrun simctl io "$id" enumerate > "$folder/displays-$way.txt" 2>&1 || true
+      screen=$(awk '/UUID:/{u=$2} /Default width: 2007$/{print u; exit}' "$folder/displays-$way.txt")
+      echo "inner screen: $screen"
+      xcrun simctl io "$id" screenshot --display="$screen" "$folder/9-inner-$way.png" || { echo "FAIL inner screen"; failed=1; continue; }
+      export TEST_RUNNER_SHOTS_INNER=1
+      inner "$id" "$folder" "$screen" & watcher=$!
+    fi
     TEST_RUNNER_SHOTS_WAY=$way TEST_RUNNER_SHOTS_OUT="$folder" TEST_RUNNER_SHOTS_ART="$work/art" TEST_RUNNER_SHOTS_SYSTEMS="${SCREENS_SYSTEMS:-snes gba ps1 nds n3ds wii appleII}" \
       pictures -xctestrun "$run" -destination "id=$id" > "$folder/log-$way.txt" 2>&1 || { echo "FAIL Duo $way"; grep -E "error:" "$folder/log-$way.txt" | head -5; failed=1; }
+    [ -z "$watcher" ] || kill "$watcher" || true
     grep "^SHOT" "$folder/log-$way.txt" | sed "s/^/Duo: /"
   done
+  # A black picture packs down to almost nothing.
+  for p in "$folder"/[012]*.png; do [ "$(stat -f %z "$p")" -gt 60000 ] || { echo "FAIL black: ${p##*/}"; failed=1; }; done
   for p in "$folder"/[012]*.png; do sips -Z 1100 "$p" >/dev/null 2>&1 || true; done
 }
 shoot() {

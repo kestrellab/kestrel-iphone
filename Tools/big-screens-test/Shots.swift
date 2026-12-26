@@ -16,7 +16,16 @@ final class Shots: XCTestCase {
             let window = app.windows.firstMatch.frame
             let running = app.state == .runningForeground
             print("SHOT \(name) \(way) window \(Int(window.width))x\(Int(window.height)) running=\(running)")
-            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: out.appendingPathComponent("\(name)-\(way).png"))
+            let picture = out.appendingPathComponent("\(name)-\(way).png")
+            if environment["SHOTS_INNER"] != nil {
+                // XCTest only sees the Duo's outer screen, black while it is open: the script takes the inner one's picture.
+                let wanted = picture.appendingPathExtension("wanted")
+                try? Data().write(to: wanted)
+                for _ in 0..<60 where FileManager.default.fileExists(atPath: wanted.path) { Thread.sleep(forTimeInterval: 0.5) }
+                if FileManager.default.fileExists(atPath: wanted.path) { XCTFail("no picture of \(name)"); try? FileManager.default.removeItem(at: wanted) }
+            } else {
+                try? XCUIScreen.main.screenshot().pngRepresentation.write(to: picture)
+            }
             if !running { XCTFail("\(name) isn't running") }
         }
     }

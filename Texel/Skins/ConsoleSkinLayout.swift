@@ -8,13 +8,14 @@ struct ConsoleSkinLayout {
     enum Presentation { case portrait, landscape, controls, pad, keyboard }
 
     /// Systems whose portrait skin becomes a controller under the picture on squarer screens.
-    static let padSystems: Set<GameSystem> = [.nes, .snes, .n64, .gba, .gbc, .genesis]
+    static let padSystems: Set<GameSystem> = [.nes, .snes, .n64, .gba, .gbc, .genesis, .ps1, .ps2, .psp, .gamecube, .wii, .appleII]
     static let padSize = CGSize(width: 640, height: 300)
     static let keyboardSize = CGSize(width: 900, height: 300)
 
     /// Whether a portrait screen of this size is square enough to show the game above a controller.
-    static func usesPad(_ system: GameSystem, in size: CGSize) -> Bool {
-        padSystems.contains(system) && size.width > 0 && size.height > size.width && size.height / size.width < 1.62
+    static func usesPad(_ system: GameSystem, in size: CGSize, wii: WiiController = .nunchuk) -> Bool {
+        // The Wii's sideways Remote and Classic Controller keep their portrait skins.
+        padSystems.contains(system) && (system != .wii || wii == .nunchuk) && size.width > 0 && size.height > size.width && size.height / size.width < 1.62
     }
     enum Part {
         case dpad, stick(Int), face(PadSpec.Face), key(PadSpec.Key), menu
@@ -50,7 +51,7 @@ struct ConsoleSkinLayout {
     let window: CGRect?
     /// For two-screen systems, where each screen lands inside `window`. Everything else in the window is shell.
     let screens: [CGRect]
-    let stamp: CGPoint
+    private(set) var stamp: CGPoint
     var controls: [Control]
     /// The controls float over a full-screen picture instead of sitting on a housing.
     let overlay: Bool
@@ -374,6 +375,73 @@ struct ConsoleSkinLayout {
                     "B": (508, 180, 56), "A": (592, 212, 56)]
                 for face in spec.faces { if let spot = spots[face.label] { add(.face(face), .faces, spot.0, spot.1, spot.2) } }
                 add(.menu, nil, 396, 266, 58, 24)
+            case .ps1, .ps2:
+                // After the DualShock: the cross and the four buttons on the outside, the two sticks lower and closer
+                // together, SELECT and START between.
+                stamp = point(320, 70)
+                shoulders(spec.leftShoulders, right: false, at: 26, center: 100)
+                shoulders(spec.rightShoulders, right: true, at: 26, center: 540)
+                add(.dpad, .dpad, 100, 138, 126)
+                faces(540, 138, 0.96)
+                add(.stick(0), .leftStick, 218, 224, 92)
+                add(.stick(1), .rightStick, 422, 224, 92)
+                for key in spec.keys { add(.key(key), .keys, key.pad == .select ? 288 : 352, 122, 48, 36) }
+                add(.menu, nil, 320, 180, 58, 26)
+            case .psp:
+                stamp = point(320, 112)
+                shoulders(spec.leftShoulders, right: false, at: 26, center: 96, width: 140)
+                shoulders(spec.rightShoulders, right: true, at: 26, center: 544, width: 140)
+                add(.dpad, .dpad, 112, 118, 118)
+                add(.stick(0), .leftStick, 112, 236, 92)
+                faces(526, 158, 1.05)
+                systemKeys(372, 262, spacing: 68)
+                add(.menu, nil, 252, 262, 63, 27)
+            case .gamecube:
+                // The stick outside and the d-pad inside it on the left; A ringed by B, X and Y on the right, the C stick
+                // inside them, START in the middle.
+                stamp = point(320, 78)
+                for key in spec.leftShoulders { add(.key(key), .leftShoulders, 92, 26, 130, 32) }
+                for key in spec.rightShoulders {
+                    if key.label == "Z" { add(.key(key), .rightShoulders, 424, 32, 74, 28) }
+                    else { add(.key(key), .rightShoulders, 552, 26, 130, 32) }
+                }
+                add(.stick(0), .leftStick, 92, 134, 124)
+                add(.dpad, .dpad, 208, 224, 100)
+                for face in spec.faces {
+                    switch face.label {
+                    case "A": add(.face(face), .faces, 532, 172, 74)
+                    case "B": add(.face(face), .faces, 462, 200, 46)
+                    case "Y": add(.face(face), .faces, 513, 106, 88, 48)
+                    default: add(.face(face), .faces, 598, 157, 48, 88)
+                    }
+                }
+                add(.stick(1), .rightStick, 392, 236, 80)
+                for key in spec.keys { add(.key(key), .keys, 320, 130, 36, 36) }
+                add(.menu, nil, 300, 268, 58, 26)
+            case .wii:
+                // The Nunchuk's stick at the left; the Remote's cross, minus, HOME and plus, A and B, and 1 and 2.
+                stamp = point(320, 104)
+                if let shake = spec.leftShoulders.first { add(.key(shake), .leftShoulders, 72, 40, 72, 28) }
+                add(.stick(0), .leftStick, 92, 176, 118)
+                add(.dpad, .dpad, 230, 200, 116)
+                let spots: [String: (CGFloat, CGFloat, CGFloat)] = ["C": (438, 104, 44), "Z": (500, 84, 44), "A": (574, 128, 68), "B": (504, 158, 54)]
+                for face in spec.faces { if let spot = spots[face.label] { add(.face(face), .faces, spot.0, spot.1, spot.2) } }
+                add(.stick(1), .rightStick, 424, 220, 84)
+                for key in spec.keys {
+                    switch key.label {
+                    case "−": add(.key(key), .keys, 258, 44, 44, 44)
+                    case "+": add(.key(key), .keys, 382, 44, 44, 44)
+                    case "1": add(.key(key), .keys, 530, 250, 42, 42)
+                    default: add(.key(key), .keys, 586, 250, 42, 42)
+                    }
+                }
+                add(.menu, nil, 320, 44, 44, 44)
+            case .appleII:
+                stamp = point(320, 112)
+                add(.dpad, .dpad, 132, 158, 156)
+                faces(508, 158, 1.1)
+                systemKeys(320, 200, spacing: 64)
+                add(.menu, nil, 320, 262, 61, 27)
             default:
                 // The Game Boy Advance: shoulders over the top corners, SELECT and START low in the middle.
                 stamp = point(320, 112)
@@ -1003,6 +1071,7 @@ struct ConsoleSkinLayout {
             }
         }
         controls = result
+        if !overlayControls { stamp = Self.clearStamp(stamp, of: result, window: win, wide: wide, size: size) }
 
         // In landscape the screen never grows into the controls beside it: on squarer displays (the open iPhone
         // Duo) it narrows, centred, until its bezel clears every control level with it, leaving a small margin.
@@ -1211,6 +1280,32 @@ struct ConsoleSkinLayout {
             copy.captureSpot = captureSpot.map { CGPoint(x: spread($0.x), y: $0.y) }
         }
         return copy
+    }
+
+    /// The nearest place to `stamp` where the printed name touches no button (on shorter screens the Super NES's plate and
+    /// the Wii's C reached it). Unchanged where it is already clear, or where nothing nearby is.
+    private static func clearStamp(_ stamp: CGPoint, of controls: [Control], window: CGRect?, wide: Bool, size: CGSize) -> CGPoint {
+        guard stamp.x > 0, stamp.y > 0 else { return stamp }
+        let word = wide ? CGSize(width: 84, height: 18) : CGSize(width: 104, height: 22)
+        // The Super NES's buttons sit on a plate that reaches past them.
+        let faces = controls.filter { $0.group == .faces }.map(\.frame)
+        let plate = faces.reduce(CGRect.null) { $0.union($1) }
+        let blocked = controls.map { $0.frame.insetBy(dx: -4, dy: -4) } + (faces.count == 4 ? [plate.insetBy(dx: -14, dy: -14)] : [])
+            + (window.map { [$0.insetBy(dx: -12, dy: -12)] } ?? [])
+        func box(_ p: CGPoint) -> CGRect { CGRect(x: p.x - word.width / 2, y: p.y - word.height / 2, width: word.width, height: word.height) }
+        let inside = CGRect(origin: .zero, size: size).insetBy(dx: 10, dy: 10)
+        func clear(_ p: CGPoint) -> Bool { inside.contains(box(p)) && !blocked.contains { $0.intersects(box(p)) } }
+        // Only a real overlap moves it: a name that merely sits close stays where it was designed.
+        guard controls.contains(where: { $0.frame.intersects(box(stamp).insetBy(dx: 3, dy: 3)) })
+            || (faces.count == 4 && plate.insetBy(dx: -10, dy: -10).intersects(box(stamp).insetBy(dx: 3, dy: 3))) else { return stamp }
+        var best: (point: CGPoint, distance: CGFloat)?
+        for dy in stride(from: CGFloat(-60), through: 60, by: 3) {
+            for dx in stride(from: CGFloat(-90), through: 90, by: 3) {
+                let p = CGPoint(x: stamp.x + dx, y: stamp.y + dy), distance = hypot(dx, dy)
+                if distance < best?.distance ?? .infinity, clear(p) { best = (p, distance) }
+            }
+        }
+        return best?.point ?? stamp
     }
 
     /// Scale and centre a complete physical housing inside the safe area.

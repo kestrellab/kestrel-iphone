@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the app for the simulator with the iOS 27 tools and takes pictures of it on the iPhone Duo, iPads and an iPhone.
-# Needs a Mac with Xcode 27.2 (the xcode-27 runner). Usage: Tools/test_big_screens.sh [all | "iPhone Duo" | ...]
+# Needs a Mac with Xcode 27.2 (the xcode-27 runner). Usage: Tools/test_big_screens.sh [all | duo | pads | phone | <simulator name>]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
@@ -35,7 +35,7 @@ xcodebuild build -project Texel.xcodeproj -scheme Texel -configuration Debug -de
 grep -E "warning:.*(deprecated|will be|unavailable)" "$work/build.log" | sort -u | head -60 >> "$out/notes.txt" || true
 app=$(ls -d "$work"/app/Build/Products/Debug-iphonesimulator/*.app | head -1)
 
-systems="nes snes gba n64 ps1 ps2 nds n3ds psp wii appleII"
+systems=${SCREENS_SYSTEMS:-nes snes gba n64 ps1 ps2 nds n3ds psp gamecube wii appleII}
 python3 - "$work/art/screenshots.json" $systems <<'PY'
 import json, sys
 json.dump({"games": [{"title": "Test " + s, "system": s, "frames": [], "playedDaysAgo": i} for i, s in enumerate(sys.argv[2:])]}, open(sys.argv[1], "w"))
@@ -45,6 +45,29 @@ PY
 run=$(ls "$work"/shots/Build/Products/*.xctestrun)
 
 failed=0
+# The Duo opens, closes and turns only with Device Hub's buttons (Xcode 27.2, a 1024 by 768 screen).
+hub() {
+  case $1 in turn) x=638;; closed) x=675;; half) x=709;; open) x=743;; esac
+  osascript -e "tell application \"System Events\" to click at {$x, 679}" >/dev/null 2>&1 || echo "FAIL click $1"
+  sleep 5
+}
+duo() {
+  local id folder=$out/iPhoneDuo way; mkdir -p "$folder"
+  id=$(xcrun simctl list devices available | grep -F "    iPhone Duo (" | tail -1 | grep -oE '[0-9A-F-]{36}')
+  xcrun simctl bootstatus "$id" -b >/dev/null
+  xcrun simctl install "$id" "$app"
+  xcrun simctl install "$id" "$(ls -d "$work"/shots/Build/Products/*/Host.app | head -1)"
+  open "$DEVELOPER_DIR/../Applications/DeviceHub.app"; sleep 15
+  for way in closed closed-turned open-turned open half half-turned; do
+    case $way in closed-turned|open|half-turned) hub turn;; open-turned) hub open;; half) hub half;; esac
+    xcrun simctl launch "$id" lab.kestrel.Host >/dev/null 2>&1 || true; sleep 4
+    screencapture -x "$folder/9-hub-$way.png"
+    TEST_RUNNER_SHOTS_WAY=$way TEST_RUNNER_SHOTS_OUT="$folder" TEST_RUNNER_SHOTS_ART="$work/art" TEST_RUNNER_SHOTS_SYSTEMS="${SCREENS_SYSTEMS:-snes gba ps1 nds n3ds wii appleII}" \
+      xcodebuild test-without-building -xctestrun "$run" -destination "id=$id" > "$folder/log-$way.txt" 2>&1 || { echo "FAIL Duo $way"; grep -E "error:" "$folder/log-$way.txt" | head -5; failed=1; }
+    grep "^SHOT" "$folder/log-$way.txt" | sed "s/^/Duo: /"
+  done
+  for p in "$folder"/[012]*.png; do sips -Z 1100 "$p" >/dev/null 2>&1 || true; done
+}
 shoot() {
   local name=$1 id folder
   folder=$out/$(tr -cd 'A-Za-z0-9' <<<"$name"); mkdir -p "$folder"
@@ -59,7 +82,11 @@ shoot() {
   for p in "$folder"/*.png; do sips -Z 1100 "$p" >/dev/null 2>&1 || true; done
   xcrun simctl shutdown "$id" || true
 }
-if [ "${1:-all}" = all ]; then
-  for d in "iPhone Duo" "iPad mini (A20 Pro)" "iPad Pro 13-inch (M5)" "iPhone 18 Pro"; do shoot "$d" || failed=1; done
-else shoot "$1" || failed=1; fi
+case ${1:-all} in
+  duo) duo || failed=1;;
+  pads) for d in "iPad mini (A20 Pro)" "iPad Pro 13-inch (M5)"; do shoot "$d" || failed=1; done;;
+  phone) shoot "iPhone 18 Pro" || failed=1;;
+  all) duo || failed=1; for d in "iPad mini (A20 Pro)" "iPad Pro 13-inch (M5)" "iPhone 18 Pro"; do shoot "$d" || failed=1; done;;
+  *) shoot "$1" || failed=1;;
+esac
 exit $failed

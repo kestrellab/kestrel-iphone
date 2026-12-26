@@ -100,8 +100,12 @@ struct ConsoleSkinView<Screen: View>: View {
             // The housing continues to the screen's edges: under the status bar and home indicator, and across any
             // margin the scaled layout leaves.
             let marginX = max(0, (geo.size.width - width) / 2), marginY = max(0, (geo.size.height - height) / 2)
-            let bleed = EdgeInsets(top: (insets.top + marginY) / scale, leading: (insets.leading + marginX) / scale,
-                                   bottom: (insets.bottom + marginY) / scale, trailing: (insets.trailing + marginX) / scale)
+            // The closed iPhone Duo keeps a strip down one side for its camera, which pushed the whole skin to the other side.
+            // Upright, the skin sits in the middle of the screen instead: nothing of it but the housing reaches the camera.
+            let centring = !overlay && presentation != .landscape && abs(insets.trailing - insets.leading) > 40
+                ? (insets.trailing - insets.leading) / 2 : 0
+            let bleed = EdgeInsets(top: (insets.top + marginY) / scale, leading: (insets.leading + marginX + centring) / scale,
+                                   bottom: (insets.bottom + marginY) / scale, trailing: (insets.trailing + marginX - centring) / scale)
             let shell = model.bleeding(bleed)
             ZStack(alignment: .topLeading) {
                 if !overlay {
@@ -252,7 +256,7 @@ struct ConsoleSkinView<Screen: View>: View {
                 }
             }
             .frame(width: width, height: height)
-            .position(x: geo.size.width / 2, y: geo.size.height / 2)
+            .position(x: geo.size.width / 2 + centring, y: geo.size.height / 2)
         }
     }
 
@@ -710,7 +714,7 @@ struct BuiltInPlayArea<Screen: View>: View {
         } else if style.usesButtonColors || overlayOpacity != nil {
             // On a squarer portrait screen (the open iPhone Duo, an iPad) the picture takes the top and the
             // controller sits below it.
-            let pad = overlayOpacity == nil && ConsoleSkinLayout.usesPad(system, in: size)
+            let pad = overlayOpacity == nil && ConsoleSkinLayout.usesPad(system, in: size, wii: input.wiiController)
             // The overlay's White look: the console's own buttons in white.
             ConsoleSkinView(system: system, style: overlayOpacity != nil && overlayLook == .white ? style.whiteButtons(for: system) : style, input: input,
                             presentation: wide ? .landscape : (pad ? .pad : .portrait),

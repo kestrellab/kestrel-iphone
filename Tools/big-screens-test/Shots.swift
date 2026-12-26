@@ -7,8 +7,11 @@ final class Shots: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: "com.samgoldsteinm.kestrellab")
 
     func shoot(_ name: String) {
-        for (way, orientation) in [("upright", UIDeviceOrientation.portrait), ("sideways", .landscapeLeft)] {
-            XCUIDevice.shared.orientation = orientation
+        // The Duo is posed and turned in Device Hub before the test: SHOTS_WAY names how it is held.
+        let ways: [(String, UIDeviceOrientation?)] = environment["SHOTS_WAY"].map { [($0, nil)] }
+            ?? [("upright", .portrait), ("sideways", .landscapeLeft)]
+        for (way, orientation) in ways {
+            if let orientation { XCUIDevice.shared.orientation = orientation }
             Thread.sleep(forTimeInterval: 2.5)
             let window = app.windows.firstMatch.frame
             let running = app.state == .runningForeground
@@ -35,10 +38,12 @@ final class Shots: XCTestCase {
             start(["-forceTouchPad", "-openGame", "Test \(system)", "-autoPlay"])
             Thread.sleep(forTimeInterval: 3)
             shoot("1-\(system)")
+            let keyboard = app.descendants(matching: .any)["computer.keyboard.toggle"].firstMatch
+            if system == "appleII", keyboard.exists { keyboard.tap(); shoot("1-\(system)-keyboard") }
         }
         start(["-forceTouchPad", "-openGame", "Test snes", "-autoPlay", "-openPauseMenu"])
         Thread.sleep(forTimeInterval: 4)
         shoot("2-pause-menu")
-        XCUIDevice.shared.orientation = .portrait
+        if environment["SHOTS_WAY"] == nil { XCUIDevice.shared.orientation = .portrait }
     }
 }

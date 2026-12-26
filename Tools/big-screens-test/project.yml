@@ -1,0 +1,34 @@
+# The screenshot run of Tools/test_big_screens.sh: a host with nothing in it, and a UI test that drives the installed app.
+name: BigScreens
+options:
+  bundleIdPrefix: lab.kestrel
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGNING_ALLOWED: YES
+    CODE_SIGN_IDENTITY: "-"
+targets:
+  Host:
+    type: application
+    platform: iOS
+    sources: [Host.swift]
+    info:
+      path: build/Host.plist
+      properties: {UILaunchScreen: {}}
+  Shots:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Shots.swift]
+    dependencies: [{target: Host}]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Shots:
+    build:
+      targets: {Host: all, Shots: [test]}
+    test:
+      targets: [Shots]

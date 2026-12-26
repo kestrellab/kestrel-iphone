@@ -551,7 +551,8 @@ struct ConsoleSkinLayout {
             // MENU is the Remote's round HOME button.
             if let home = wiiHomeBelow { add(.menu, nil, home.x, home.y, 44, 44, raw: true) }
             else { add(.menu, nil, wide ? Self.wiiWideHome.x : 195, wide ? Self.wiiWideHome.y : 40, 44, 44) }
-            stamp = point(wide ? 88 : 195, wide ? 336 : 92)
+            // Upright it fits only between the cross's upper arm and C.
+            stamp = point(wide ? 88 : 178, wide ? 336 : 92)
         } else if system == .nintendoSwitch && !overlayControls && (wide || upright) {
             // The Switch in handheld mode, after the Joy-Con: on the left minus, the stick, four round direction
             // buttons and Capture; on the right plus, X/Y/A/B, the stick and HOME (Texel's menu). ZL and L, R and ZR are
@@ -1071,7 +1072,8 @@ struct ConsoleSkinLayout {
             }
         }
         controls = result
-        if !overlayControls { stamp = Self.clearStamp(stamp, of: result, window: win, wide: wide, size: size) }
+        let placed = system == .wii && wiiController == .nunchuk && !wide && presentation != .pad
+        if !overlayControls, !placed { stamp = Self.clearStamp(stamp, of: result, window: win, wide: wide, size: size) }
 
         // In landscape the screen never grows into the controls beside it: on squarer displays (the open iPhone
         // Duo) it narrows, centred, until its bezel clears every control level with it, leaving a small margin.

@@ -46,19 +46,18 @@ PY
 run=$(ls "$work"/shots/Build/Products/*.xctestrun)
 
 failed=0
-# The test runner sometimes stalls on a busy builder before the first picture: then once more.
+# The test runner or the app sometimes stalls on a busy builder: then once more, all pictures again.
 limited() { perl -e 'alarm shift; exec @ARGV' "${SCREENS_LIMIT:-2100}" "$@"; }
 pictures() {
   local log; log=$(mktemp)
   limited xcodebuild test-without-building "$@" 2>&1 | tee "$log" && return 0
-  grep -q "^SHOT" "$log" && return 1
   sleep 20; limited xcodebuild test-without-building "$@" 2>&1
 }
 # The Duo opens, closes and turns only with Device Hub's buttons (Xcode 27.2, a 1024 by 768 screen).
 hub() {
   case $1 in turn) x=638;; closed) x=675;; half) x=709;; open) x=743;; esac
-  osascript -e "tell application \"System Events\" to click at {$x, 679}" >/dev/null || { echo "FAIL click $1"; failed=1; }
-  sleep 5
+  "$RUNNER_TEMP/click" click "$x" 679 >/dev/null || { echo "FAIL click $1"; failed=1; }
+  sleep 10
 }
 duo() {
   local id folder=$out/iPhoneDuo way; mkdir -p "$folder"
@@ -67,7 +66,7 @@ duo() {
   xcrun simctl install "$id" "$app"
   xcrun simctl install "$id" "$(ls -d "$work"/shots/Build/Products/*/Host.app | head -1)"
   open "$DEVELOPER_DIR/../Applications/DeviceHub.app"; sleep 15
-  screencapture -x "$folder/9-hub-start.png"
+  xcrun swiftc -O Tools/big-screens-test/click.swift -o "$RUNNER_TEMP/click"
   for way in "$@"; do
     hub "${way%-turned}"
     case $way in *-turned) hub turn;; esac

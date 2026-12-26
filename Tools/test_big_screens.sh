@@ -45,6 +45,13 @@ PY
 run=$(ls "$work"/shots/Build/Products/*.xctestrun)
 
 failed=0
+# The test runner sometimes stalls on a busy builder before the first picture: then once more.
+pictures() {
+  local log; log=$(mktemp)
+  xcodebuild test-without-building "$@" 2>&1 | tee "$log" && return 0
+  grep -q "^SHOT" "$log" && return 1
+  sleep 20; xcodebuild test-without-building "$@" 2>&1
+}
 # The Duo opens, closes and turns only with Device Hub's buttons (Xcode 27.2, a 1024 by 768 screen).
 hub() {
   case $1 in turn) x=638;; closed) x=675;; half) x=709;; open) x=743;; esac
@@ -63,7 +70,7 @@ duo() {
     xcrun simctl launch "$id" lab.kestrel.Host >/dev/null 2>&1 || true; sleep 4
     screencapture -x "$folder/9-hub-$way.png"
     TEST_RUNNER_SHOTS_WAY=$way TEST_RUNNER_SHOTS_OUT="$folder" TEST_RUNNER_SHOTS_ART="$work/art" TEST_RUNNER_SHOTS_SYSTEMS="${SCREENS_SYSTEMS:-snes gba ps1 nds n3ds wii appleII}" \
-      xcodebuild test-without-building -xctestrun "$run" -destination "id=$id" > "$folder/log-$way.txt" 2>&1 || { echo "FAIL Duo $way"; grep -E "error:" "$folder/log-$way.txt" | head -5; failed=1; }
+      pictures -xctestrun "$run" -destination "id=$id" > "$folder/log-$way.txt" 2>&1 || { echo "FAIL Duo $way"; grep -E "error:" "$folder/log-$way.txt" | head -5; failed=1; }
     grep "^SHOT" "$folder/log-$way.txt" | sed "s/^/Duo: /"
   done
   for p in "$folder"/[012]*.png; do sips -Z 1100 "$p" >/dev/null 2>&1 || true; done
@@ -76,7 +83,7 @@ shoot() {
   xcrun simctl io "$id" enumerate > "$folder/displays.txt" 2>&1 || true
   xcrun simctl install "$id" "$app"
   TEST_RUNNER_SHOTS_OUT="$folder" TEST_RUNNER_SHOTS_ART="$work/art" TEST_RUNNER_SHOTS_SYSTEMS="$systems" \
-    xcodebuild test-without-building -xctestrun "$run" -destination "id=$id" > "$folder/log.txt" 2>&1 || { echo "FAIL $name"; grep -E "error:" "$folder/log.txt" | head; failed=1; }
+    pictures -xctestrun "$run" -destination "id=$id" > "$folder/log.txt" 2>&1 || { echo "FAIL $name"; grep -E "error:" "$folder/log.txt" | head; failed=1; }
   grep "^SHOT" "$folder/log.txt" | sed "s/^/$name: /"
   # Smaller to look through.
   for p in "$folder"/*.png; do sips -Z 1100 "$p" >/dev/null 2>&1 || true; done

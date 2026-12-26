@@ -18,17 +18,17 @@ on:
         options: [new, stock, profile, sample]
         default: new
       runner:
-        description: Mac to build on (macos-26 = free; macos-26-xlarge = GitHub's paid, faster Mac, billed per minute against the kestrellab Actions budget. the kl-build.sh helper tries the free one and switches to xlarge after 8 minutes without a machine)
+        description: Mac to build on (xcode-27 = free, with the iOS 27 tools the iPhone Duo code needs; macos-26 = free, older tools; macos-26-xlarge = GitHub's paid, faster Mac, billed per minute against the kestrellab Actions budget. the kl-build.sh helper tries the free one and switches to xlarge after 8 minutes without a machine)
         type: choice
-        options: [macos-26, macos-26-xlarge]
-        default: macos-26
+        options: [xcode-27, macos-26, macos-26-xlarge]
+        default: xcode-27
 
 permissions:
   contents: read
 
 jobs:
   app:
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 150
     env:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -47,7 +47,9 @@ jobs:
 
       - name: Use the newest Xcode
         run: |
-          x=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          # The xcode-27 Mac also has a release candidate, which App Store Connect may refuse: there, the 27.2 release.
+          x=/Applications/Xcode_27.2.app
+          [ -d "$x" ] || x=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           echo "Using $x"
           sudo xcode-select -s "$x/Contents/Developer"
           xcodebuild -version

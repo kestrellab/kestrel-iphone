@@ -16,5 +16,6 @@ targets:
     sources:
       - App.swift
       - Stubs.swift
+      - Share.swift
       - path: ../../Texel/Sync
         excludes: [SaveImport.swift, SaveImportView.swift, SaveBackup.swift, SaveBackupView.swift, ConsoleSaveTransfer.swift, GoogleDriveGames.swift]

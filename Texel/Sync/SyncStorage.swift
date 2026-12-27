@@ -18,6 +18,8 @@ protocol SyncStorage {
     func move(_ object: CloudObject, to name: String) async throws -> CloudObject?
     /// Adds a file whose SHA-256 is known, so it isn't read through once more.
     func upload(_ file: URL, name: String, hash: String) async throws -> CloudObject
+    /// Keeps a file of several parts whole instead, where the storage is on this device. False: its parts have to be sent.
+    func keepWhole(_ file: URL, as parts: SyncParts) async throws -> Bool
     /// How many uploads may run side by side. More than one: every function here may be called from several tasks.
     var atOnce: Int { get }
     /// How many bytes still fit, where the storage says. Nil: unknown, or no limit.
@@ -29,6 +31,7 @@ protocol SyncStorage {
 extension SyncStorage {
     func move(_ object: CloudObject, to name: String) async throws -> CloudObject? { nil }
     func upload(_ file: URL, name: String, hash: String) async throws -> CloudObject { try await upload(file, name: name, replacing: nil) }
+    func keepWhole(_ file: URL, as parts: SyncParts) async throws -> Bool { false }
     var atOnce: Int { 1 }
     func freeSpace() async -> Int64? { nil }
     func freeLocalCopies(of objects: [CloudObject]) async {}

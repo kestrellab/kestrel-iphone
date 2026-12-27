@@ -36,6 +36,9 @@ struct SyncConnection: Codable, Identifiable {
     /// Google Drive: the hidden folder this connection moved away from may still hold its copy.
     var hiddenCopy: Bool?
 
+    /// Wi-Fi sync the other way round: the folder this device keeps itself, for the iPhones and iPads that sync with it.
+    var hosted: Bool?
+
     static let visibleScope = "https://www.googleapis.com/auth/drive.file"
     static let hiddenScope = "https://www.googleapis.com/auth/drive.appdata"
 }

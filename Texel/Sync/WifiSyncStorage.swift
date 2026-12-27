@@ -18,7 +18,7 @@ final class WifiSyncStorage: SyncStorage {
     /// Finds the PC at its last address, or looks it up again by name on the network (its address can change).
     init(_ connection: SyncConnection) async throws {
         guard let saved = try? SyncCredentials.read(connection.id), let keyData = Data(base64Encoded: saved) else {
-            throw SyncProblem("Pair this device with your PC again in Cloud Sync settings.")
+            throw SyncProblem("Pair the two devices again in Cloud Sync settings.")
         }
         key = SymmetricKey(data: keyData)
         phone = connection.id.uuidString
@@ -111,9 +111,9 @@ final class WifiSyncStorage: SyncStorage {
         catch let error as URLError {
             switch error.code {
             case .timedOut:
-                throw SyncProblem(String(format: "Your PC didn't answer while %@. Check that Kestrel Lab is open on the PC with Wi-Fi sync on, then sync again.".localized, doing.localized))
+                throw SyncProblem(String(format: "The other device didn't answer while %@. Check that Kestrel Lab is open there with Wi-Fi sync on, then sync again.".localized, doing.localized))
             case .networkConnectionLost, .cannotConnectToHost, .notConnectedToInternet, .cannotFindHost, .dnsLookupFailed:
-                throw SyncProblem(String(format: "The connection to your PC was lost while %@. Check that both are on the same Wi-Fi, then sync again.".localized, doing.localized))
+                throw SyncProblem(String(format: "The connection to the other device was lost while %@. Check that both are on the same Wi-Fi, then sync again.".localized, doing.localized))
             default:
                 throw error
             }
@@ -121,7 +121,7 @@ final class WifiSyncStorage: SyncStorage {
     }
 
     private func signed(_ method: String, _ target: String, bodyHash: String) throws -> URLRequest {
-        guard let url = URL(string: base + target) else { throw SyncProblem("The file name can't be sent to your PC.") }
+        guard let url = URL(string: base + target) else { throw SyncProblem("The file name can't be sent to the other device.") }
         var request = URLRequest(url: url)
         request.httpMethod = method
         let time = String(Int(Date().timeIntervalSince1970))
@@ -148,12 +148,12 @@ final class WifiSyncStorage: SyncStorage {
 
     @discardableResult
     private func check(_ response: URLResponse) throws -> HTTPURLResponse {
-        guard let http = response as? HTTPURLResponse else { throw SyncProblem("Your PC sent an answer Kestrel Lab can't read.") }
+        guard let http = response as? HTTPURLResponse else { throw SyncProblem("The other device sent an answer Kestrel Lab can't read.") }
         switch http.statusCode {
         case 200: return http
-        case 401, 403: throw SyncProblem("Your PC no longer knows this device. Pair it again in Cloud Sync settings.")
+        case 401, 403: throw SyncProblem("The other device no longer knows this device. Pair it again in Cloud Sync settings.")
         case 404: throw CocoaError(.fileNoSuchFile)
-        default: throw SyncProblem("Your PC couldn't complete the sync. Try again.")
+        default: throw SyncProblem("The other device couldn't complete the sync. Try again.")
         }
     }
 
@@ -163,7 +163,7 @@ final class WifiSyncStorage: SyncStorage {
         guard let http = response as? HTTPURLResponse,
               let header = http.value(forHTTPHeaderField: "X-Kestrel-Sign"), let sign = Data(base64Encoded: header),
               HMAC<SHA256>.isValidAuthenticationCode(sign, authenticating: Data("\(http.statusCode)\n\(WifiSync.hex(SHA256.hash(data: body)))".utf8), using: key)
-        else { throw SyncProblem("An answer from your PC wasn't signed. Pair this device again.") }
+        else { throw SyncProblem("An answer from the other device wasn't signed. Pair this device again.") }
     }
 
     private static func hash(_ file: URL) throws -> SHA256.Digest {
@@ -179,7 +179,7 @@ final class WifiSyncStorage: SyncStorage {
 struct SyncUnreachable: LocalizedError {
     let name: String?
     var errorDescription: String? {
-        guard let name else { return "Your PC isn't reachable. Open Kestrel Lab on the PC, turn on Wi-Fi sync, and use the same Wi-Fi network.".localized }
+        guard let name else { return "The other device isn't reachable. Open Kestrel Lab on it, turn on Wi-Fi sync, and use the same Wi-Fi network.".localized }
         return String(format: "%@ isn't reachable. Open Kestrel Lab on it, turn on Wi-Fi sync, and use the same Wi-Fi network.".localized, name)
     }
 }
@@ -211,6 +211,22 @@ enum WifiSync {
         guard let settings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any],
               let scoped = settings["__SCOPED__"] as? [String: Any] else { return false }
         return scoped.keys.contains { name in ["utun", "ipsec", "ppp", "tap", "tun"].contains { name.hasPrefix($0) } }
+    }
+
+    /// This device's address on the Wi-Fi, to type in where finding it fails.
+    static var ownAddress: String? {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return nil }
+        defer { freeifaddrs(list) }
+        var next = list
+        while let entry = next {
+            defer { next = entry.pointee.ifa_next }
+            guard let address = entry.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_INET),
+                  String(cString: entry.pointee.ifa_name) == "en0" else { continue }
+            var text = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(address, socklen_t(address.pointee.sa_len), &text, socklen_t(text.count), nil, 0, NI_NUMERICHOST) == 0 { return String(cString: text) }
+        }
+        return nil
     }
 
     static func hex(_ digest: SHA256.Digest) -> String { digest.map { String(format: "%02x", $0) }.joined() }
@@ -277,7 +293,7 @@ enum WifiSync {
                     if let host = host?.split(separator: "%").first.map(String.init) {
                         continuation.resume(returning: host)
                     } else {
-                        continuation.resume(throwing: SyncProblem("Your PC's address couldn't be found."))
+                        continuation.resume(throwing: SyncProblem("The other device's address couldn't be found."))
                     }
                 case .failed(let error), .waiting(let error):
                     guard once.claim() else { return }
@@ -317,22 +333,22 @@ enum WifiSync {
         let (data, response) = try await URLSession.shared.data(for: request)
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200: break
-        case 403: throw SyncProblem("That code isn't right. Check the code on your PC.")
-        case 410: throw SyncProblem("The code has expired. Press Pair a phone on your PC for a new one.")
-        default: throw SyncProblem("Your PC couldn't pair. Try again.")
+        case 403: throw SyncProblem("That code isn't right. Check the code on the other device.")
+        case 410: throw SyncProblem("The code has expired. Show a new one on the other device.")
+        default: throw SyncProblem("The other device couldn't pair. Try again.")
         }
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: String],
               let nonce = object["nonce"].flatMap({ Data(base64Encoded: $0) }),
               let sealed = object["key"].flatMap({ Data(base64Encoded: $0) }),
               let tag = object["tag"].flatMap({ Data(base64Encoded: $0) }) else {
-            throw SyncProblem("Your PC sent an answer Kestrel Lab can't read.")
+            throw SyncProblem("The other device sent an answer Kestrel Lab can't read.")
         }
         let box = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: nonce), ciphertext: sealed, tag: tag)
         let key = try AES.GCM.open(box, using: codeKey, authenticating: Data(id.utf8))
         return (object["pc"] ?? "PC", key)
     }
 
-    private static func pbkdf2(_ code: String, salt: Data) throws -> Data {
+    static func pbkdf2(_ code: String, salt: Data) throws -> Data {
         var derived = Data(count: 32)
         let password = Array(code.utf8)
         let status = derived.withUnsafeMutableBytes { out in

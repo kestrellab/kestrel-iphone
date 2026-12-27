@@ -122,7 +122,14 @@ struct Other {
     func run() async {
         let environment = ProcessInfo.processInfo.environment
         let out = URL(fileURLWithPath: environment["SYNC_OUT"]!)
-        do { try await scenario(URL(fileURLWithPath: environment["SYNC_FOLDER"]!)) } catch { check("the test ran", false, "\(error)") }
+        let folder = URL(fileURLWithPath: environment["SYNC_FOLDER"]!)
+        do {
+            switch environment["SYNC_ROLE"] {
+            case "host": try await host(folder)
+            case "guest": try await guest(folder)
+            default: try await scenario(folder)
+            }
+        } catch { check("the test ran", false, "\(error)") }
         lines.append(failed == 0 ? "All passed" : "\(failed) FAILED")
         try? (lines.joined(separator: "\n") + "\n").write(to: out, atomically: true, encoding: .utf8)
     }

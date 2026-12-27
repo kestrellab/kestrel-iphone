@@ -106,6 +106,8 @@ final class LoggedSyncStorage: SyncStorage {
         return result
     }
 
+    func keepWhole(_ file: URL, as parts: SyncParts) async throws -> Bool { try await inner.keepWhole(file, as: parts) }
+
     var atOnce: Int { inner.atOnce }
 
     func freeSpace() async -> Int64? {

@@ -26,4 +26,27 @@ xcrun simctl io "$device" screenshot "$out/screen.png"
 data=$(xcrun simctl get_app_container "$device" lab.kestrel.syncdevices data)
 cp "$data/Library/Application Support/CloudSync/sync-log.txt" "$out/" || true
 cat "$out/result.txt"
-grep -q "^All passed" "$out/result.txt"
+
+# Two iPhones: one lets the other connect.
+xcrun simctl uninstall "$device" lab.kestrel.syncdevices
+second=$(xcrun simctl list devices available | grep -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}' | grep -v "$device" | head -1)
+xcrun simctl boot "$second"
+xcrun simctl bootstatus "$second"
+mkdir -p "$work/share"
+for pair in "host $device" "guest $second"; do
+  set -- $pair
+  xcrun simctl install "$2" "$work/build/Build/Products/Debug-iphonesimulator/SyncDevices.app"
+  SIMCTL_CHILD_SYNC_ROLE=$1 SIMCTL_CHILD_SYNC_FOLDER="$work/share" SIMCTL_CHILD_SYNC_OUT="$out/$1.txt" xcrun simctl launch "$2" lab.kestrel.syncdevices
+done
+for _ in $(seq 300); do
+  [ -e "$work/share/picture" ] && [ ! -e "$out/host.png" ] && sleep 1 && xcrun simctl io "$device" screenshot "$out/host.png" && touch "$work/share/pictured"
+  [ -s "$out/host.txt" ] && [ -s "$out/guest.txt" ] && break
+  sleep 1
+done
+for pair in "host $device" "guest $second"; do
+  set -- $pair
+  data=$(xcrun simctl get_app_container "$2" lab.kestrel.syncdevices data)
+  cp "$data/Library/Application Support/CloudSync/sync-log.txt" "$out/$1-log.txt" || true
+  echo "== $1"; cat "$out/$1.txt" || true
+done
+for result in result host guest; do grep -q "^All passed" "$out/$result.txt"; done

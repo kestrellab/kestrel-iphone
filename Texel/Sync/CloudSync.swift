@@ -104,7 +104,7 @@ final class CloudSync {
     @ObservationIgnored private var watcher: Task<Void, Never>?
     /// Seconds between looks at the paired devices. The test asks more often.
     @ObservationIgnored var watchInterval = 10.0
-    @ObservationIgnored private var players = Set<UUID>()
+    @ObservationIgnored private var players = Set<UUID>() { didSet { openShare() } }
     @ObservationIgnored private var active = false
     @ObservationIgnored private var retry = false
     @ObservationIgnored private let signIn = CloudSignIn()
@@ -172,7 +172,7 @@ final class CloudSync {
                 saved.forgetting.map { $0.isEmpty ? [:] : [first.id: $0] }
             } ?? [:]
             identities = saved.identities ?? [:]
-            for place in connections where place.service == .wifi {
+            for place in connections where place.service == .wifi && place.hosted != true {
                 if let name = place.folderName { identities[name] = place.id }
             }
             // Settings from a version with one connection: what it found belongs to that one.
@@ -202,6 +202,9 @@ final class CloudSync {
 
     func attach(_ library: LibraryStore) {
         self.library = library
+        WifiShare.shared.synced = { [weak self] in self?.guestSynced() }
+        WifiShare.shared.isSyncing = { [weak self] in self?.isWorking ?? false }
+        openShare()
         let fresh = freshInstall && library.games.isEmpty
         freshInstall = false
         schedule()
@@ -221,6 +224,7 @@ final class CloudSync {
     }
     func foreground(_ value: Bool) {
         active = value
+        openShare()
         if value { schedule(); Task { await refreshICloud() } } else { scheduled?.cancel() }
         watcher?.cancel()
         watcher = value ? Task { await watch() } : nil
@@ -256,6 +260,39 @@ final class CloudSync {
                 break
             }
         }
+    }
+
+    // MARK: Other iPhones syncing with this one
+
+    /// The folder this device keeps for them, as one of the places it syncs with.
+    var share: SyncConnection? { connections.first { $0.hosted == true } }
+    /// The devices this one goes to itself.
+    var others: [SyncConnection] { connections.filter { $0.hosted != true } }
+
+    /// They can connect while the app is open and no game is.
+    private func openShare() {
+        guard share != nil, library != nil else { return }
+        if active, players.isEmpty { WifiShare.shared.open() } else { WifiShare.shared.close(after: active ? 0 : 20) }
+    }
+
+    func setSharing(_ on: Bool) {
+        guard on != (share != nil) else { return }
+        do {
+            if on {
+                guard canAddDevice else { throw SyncProblem("Disconnect the current service before choosing another.") }
+                try connect(SyncConnection(id: WifiShare.shared.writer, service: .wifi, folderName: "Shared from this device".localized, hosted: true))
+                openShare()
+            } else if let share {
+                disconnect(share)
+                if self.share == nil { WifiShare.shared.turnOff() }
+            }
+        } catch { problem = error.localizedDescription }
+    }
+
+    /// One of them has sent its changes: they go into the library here, and on to the other devices.
+    private func guestSynced() {
+        guard automatic, active, players.isEmpty else { return }
+        if work == nil { syncNow(automatic: true) } else { again = true }
     }
 
     private var canWatch: Bool { active && automatic && players.isEmpty && work == nil && !signingIn }
@@ -437,13 +474,15 @@ final class CloudSync {
             let host: String
             if let found { host = try await WifiSync.resolve(found.endpoint) }
             else if let address = address?.trimmingCharacters(in: .whitespaces), !address.isEmpty { host = address }
-            else { throw SyncProblem("Choose your PC or type its address.") }
-            // Its name first: which ID this device uses there depends on it.
-            var name = found?.name
-            if name == nil { name = await WifiSync.hello(host) }
+            else { throw SyncProblem("Choose the other device or type its address.") }
+            // Its name first: which ID this device uses there depends on it. It says that itself: Bonjour may show another
+            // when two devices share one.
+            var name = await WifiSync.hello(host)
+            if name == nil { name = found?.name }
             guard let name else {
                 throw SyncProblem("Kestrel Lab didn't answer at that address. Check the address, and that Wi-Fi sync is on there.")
             }
+            if share != nil, name == WifiShare.shared.name { throw SyncProblem("That is this device. Choose the other one.") }
             let id = identity(for: name)
             let result = try await WifiSync.pair(host: host, code: code, phone: id, name: SyncDeviceName.current)
             try SyncCredentials.save(result.key.base64EncodedString(), id: id)
@@ -480,7 +519,7 @@ final class CloudSync {
             lastSync = nil
             lastResult = nil
         }
-        if new.service == .wifi, let name = new.folderName { identities[name] = new.id }
+        if new.service == .wifi, new.hosted != true, let name = new.folderName { identities[name] = new.id }
         // iCloud is the automatic one: it starts by itself, as its switch says.
         if new.service != .icloud { waiting.insert(new.id) }
         do { try persist() } catch {
@@ -734,7 +773,7 @@ final class CloudSync {
         loggedStep = ""
         // A long transfer keeps going: the screen stays on while syncing, and iOS gives a little time if the app is
         // put away. Pieces already sent are skipped next time, so an interrupted sync carries on where it stopped.
-        let wasIdleDisabled = UIApplication.shared.isIdleTimerDisabled
+        let wasIdleDisabled = UIApplication.shared.isIdleTimerDisabled && !WifiShare.shared.keepsAwake
         UIApplication.shared.isIdleTimerDisabled = true
         var background = UIBackgroundTaskIdentifier.invalid
         background = UIApplication.shared.beginBackgroundTask(withName: "Cloud Sync") { [weak self] in
@@ -745,7 +784,7 @@ final class CloudSync {
         }
         work = Task {
             defer {
-                UIApplication.shared.isIdleTimerDisabled = wasIdleDisabled
+                UIApplication.shared.isIdleTimerDisabled = wasIdleDisabled || WifiShare.shared.keepsAwake
                 if background != .invalid { UIApplication.shared.endBackgroundTask(background); background = .invalid }
                 isWorking = false
                 fraction = nil
@@ -804,6 +843,8 @@ final class CloudSync {
         guard let library, let connection = connections.first(where: { $0.id == place.id }) else { return false }
         let name = connection.folderName ?? connection.service.title
         current = place.id
+        // Also after one that stops part of the way: what it did publish is news to the others.
+        defer { if connection.hosted == true { Task { await WifiShare.shared.noteLists() } } }
         status = "Checking cloud library"
         if several { SyncLog.write("with \(name)") }
         // As they are now: an earlier device in this sync may have brought games.
@@ -930,7 +971,9 @@ final class CloudSync {
 
     private nonisolated static func makeStorage(_ connection: SyncConnection) async throws -> SyncStorage {
         let storage: SyncStorage
-        if connection.service == .folder {
+        if connection.hosted == true {
+            storage = try SharedSyncStorage(.shared)
+        } else if connection.service == .folder {
             guard let bookmark = connection.bookmark else { throw SyncProblem("Reconnect your sync folder in Settings.") }
             storage = try FolderSyncStorage(bookmark: bookmark)
         } else if connection.service == .icloud {

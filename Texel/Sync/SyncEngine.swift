@@ -489,6 +489,11 @@ final class SyncEngine {
             }
             // Checked whole before its first part goes. A file sent in one piece is checked just before it is sent.
             guard try SyncBlob.read(file.url) == blob else { throw SyncProblem("A file changed during sync. Try again.") }
+            if try await storage.keepWhole(file.url, as: parts) {
+                for i in 0..<parts.count { register(CloudObject(name: parts.name(i), id: parts.name(i), revision: nil)) }
+                await progress.add(blob.size)
+                continue
+            }
             for i in 0..<parts.count {
                 if objects[parts.name(i)] != nil { await progress.add(parts.length(i), skipped: true); continue }
                 result.append(Piece(name: parts.name(i), file: file, offset: Int64(i) * SyncParts.size, length: parts.length(i), hash: nil))
@@ -574,6 +579,8 @@ final class SyncEngine {
             try fm.removeItem(at: file)
             throw SyncProblem("A downloaded file failed its checksum. The local copy was kept.")
         }
+        // In this device's own shared folder, one copy does for the parts too.
+        do { _ = try await storage.keepWhole(file, as: parts) } catch { SyncLog.write("kept in parts: \(SyncLog.describe(error))") }
         try fm.moveItem(at: file, to: destination)
     }
 

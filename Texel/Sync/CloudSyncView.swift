@@ -19,6 +19,8 @@ struct CloudSyncView: View {
     @State private var pcCode = ""
     @State private var vpn = false
     @State private var deviceName = SyncDeviceName.chosen
+    @State private var confirmStopSharing = false
+    private var share: WifiShare { .shared }
 
     var body: some View {
         Form {
@@ -115,7 +117,7 @@ struct CloudSyncView: View {
                         Text("Automatic sync runs when you open Kestrel Lab, import a game, or finish playing.")
                     }
                 }
-                if connection.service == .wifi { wifiDevices }
+                if connection.service == .wifi { wifiDevices; sharing }
                 if connection.service == .google, connection.visible != true || connection.hiddenCopy == true {
                     DriveFolderSection(visible: connection.visible == true)
                 }
@@ -225,9 +227,10 @@ struct CloudSyncView: View {
                 } header: {
                     Text("Your devices (Wi-Fi)")
                 } footer: {
-                    Text("Sync with Kestrel Lab on your Windows PC or Android device over your home Wi-Fi, with no cloud account. You can add more than one. On the other device, open Settings › Cloud Sync, turn on Wi-Fi sync and show its pairing code, then type the code here.")
+                    Text("Sync with Kestrel Lab on your Windows PC, Android device or another iPhone or iPad over your home Wi-Fi, with no cloud account. You can add more than one. On the other device, open Settings › Cloud Sync, turn on Wi-Fi sync (on an iPhone or iPad: Let other iPhones connect) and show its pairing code, then type the code here.")
                 }
                 .disabled(sync.signingIn)
+                sharing
             }
         }
         .labelStyle(.tealIcon)
@@ -268,7 +271,7 @@ struct CloudSyncView: View {
         }
         .task { await sync.refreshICloud() }
         .onAppear { sync.applySending() }
-        .alert(String(format: "Pair with %@".localized, pairing?.name ?? "your PC".localized),
+        .alert(String(format: "Pair with %@".localized, pairing?.name ?? "the other device".localized),
                isPresented: Binding(get: { pairing != nil || pairByAddress }, set: { if !$0 { pairing = nil; pairByAddress = false } })) {
             if pairByAddress { TextField("Address, such as 192.168.1.20", text: $pcAddress).keyboardType(.numbersAndPunctuation) }
             TextField("Code", text: $pcCode).textInputAutocapitalization(.characters).autocorrectionDisabled()
@@ -292,7 +295,7 @@ struct CloudSyncView: View {
     /// The paired devices, and adding another beside them.
     private var wifiDevices: some View {
         Section {
-            ForEach(sync.connections) { place in
+            ForEach(sync.others) { place in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(place.folderName ?? "PC")
@@ -312,6 +315,55 @@ struct CloudSyncView: View {
         }
     }
 
+    /// Other iPhones and iPads syncing with this one.
+    private var sharing: some View {
+        Section {
+            Toggle(isOn: Binding(get: { sync.share != nil }, set: { if $0 { sync.setSharing(true) } else { confirmStopSharing = true } })) {
+                Label("Let other iPhones connect", systemImage: "iphone.radiowaves.left.and.right")
+            }
+            .disabled(sync.isWorking || sync.signingIn)
+            .confirmationDialog("Stop letting other iPhones connect?", isPresented: $confirmStopSharing, titleVisibility: .visible) {
+                Button("Stop", role: .destructive) { sync.setSharing(false) }
+            } message: {
+                Text("Paired iPhones and iPads stop syncing with this one, and have to be paired again if you turn this back on. Games and saves stay on every device.")
+            }
+            if sync.share != nil {
+                if let problem = share.problem { Text(problem.localized).font(.callout).foregroundStyle(.secondary) }
+                if let code = share.code {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(code.prefix(4) + " " + code.suffix(4)).font(.title.monospaced().weight(.semibold))
+                            .accessibilityLabel(Text(verbatim: code.map(String.init).joined(separator: " ")))
+                        Text(String(format: "On the other iPhone, choose “%@” and type this code within 5 minutes.".localized, share.name))
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let address = WifiSync.ownAddress {
+                            Text(String(format: "If it isn't found: Enter a device's address, %@".localized, address))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                } else {
+                    Button { share.newCode() } label: { Label("Show a pairing code", systemImage: "number.square") }
+                        .disabled(!share.isOpen)
+                }
+                if let progress = share.progress { Text(verbatim: progress).font(.callout).foregroundStyle(.secondary) }
+                ForEach(share.phones) { phone in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: phone.name)
+                            Text(phone.lastSync.map { String(format: "Last sync %@".localized, $0.formatted(.dateTime.month().day().hour().minute())) } ?? "Not synced yet".localized)
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Remove", role: .destructive) { share.forget(phone) }.buttonStyle(.borderless)
+                    }
+                }
+            }
+        } header: {
+            Text("Other iPhones and iPads")
+        } footer: {
+            Text("Turn this on on one of the two. On the other, tap Find my devices, choose this one and type its code. Keep Kestrel Lab open on both, on the same Wi-Fi, with no game running. This is meant for your own devices: saves are shared too, and newer progress replaces older on both. To give a friend one save and keep your own progress apart, use Save files on the game's page.")
+        }
+    }
+
     private func state(of place: SyncConnection) -> String {
         if sync.current == place.id { return "Syncing".localized }
         if sync.waiting.contains(place.id) { return "Waiting for its first sync".localized }
@@ -324,18 +376,19 @@ struct CloudSyncView: View {
         ForEach(pcs) { pc in
             Button { pcCode = ""; pairing = pc } label: {
                 Label(sync.connections.contains { $0.folderName == pc.name } ? String(format: "Pair again with %@".localized, pc.name) : pc.name,
-                      systemImage: "desktopcomputer")
+                      systemImage: "laptopcomputer.and.iphone")
             }
         }
         Button {
             Task {
                 searchingPCs = true
-                pcs = await WifiSync.browse()
+                // This one is there too, while others can connect to it.
+                pcs = await WifiSync.browse().filter { !share.isOpen || $0.name != share.name }
                 searchingPCs = false
             }
         } label: {
             if searchingPCs { ProgressView("Looking for your devices") }
-            else { Label(sync.connections.isEmpty ? "Find my devices" : "Add another device", systemImage: "wifi") }
+            else { Label(sync.others.isEmpty ? "Find my devices" : "Add another device", systemImage: "wifi") }
         }
         .disabled(searchingPCs)
         Button { pcCode = ""; pairByAddress = true } label: { Label("Enter a device's address", systemImage: "number") }

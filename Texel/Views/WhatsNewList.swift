@@ -57,9 +57,9 @@ extension WhatsNew {
     ]
 
     private static let lookItems: [Item] = [
-        Item("Made to fit the iPhone Duo: closed, open and half-open, with the game above the fold and the buttons below it.", isNew: true),
-        Item("iPads and the open iPhone Duo have wide controllers for PS1, PS2, PSP, GameCube, Wii and Apple II.", isNew: true),
-        Item("A game's page fits beside its cover on the open iPhone Duo.", isNew: true),
+        Item("Made to fit the iPhone Duo: closed, open and half-open, with the game above the fold and the buttons below it."),
+        Item("iPads and the open iPhone Duo have wide controllers for PS1, PS2, PSP, GameCube, Wii and Apple II."),
+        Item("A game's page fits beside its cover on the open iPhone Duo."),
         Item("Jump back in spins like a wheel: swipe faster to pass more games, or touch it to stop."),
         Item("Cinema: the covers along the bottom are bigger."),
         Item("Book stacks: the words no longer run into the covers."),
@@ -76,6 +76,7 @@ extension WhatsNew {
     ]
 
     private static let saveItems: [Item] = [
+        Item("Wi-Fi sync works between two iPhones or iPads: Settings › Cloud Sync › Let other iPhones connect.", isNew: true),
         Item("Cloud Sync shows a failed sync at the top of its page, and Wi-Fi sync says what to do when a device's list is missing."),
         Item("Google Drive sync can use a folder you can see: Settings › Data › Cloud Sync › Show the sync folder in Google Drive."),
         Item("Google Drive uploads run three at a time, and Cloud Sync warns you when your games won't fit."),
